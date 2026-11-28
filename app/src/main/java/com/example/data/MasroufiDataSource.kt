@@ -161,6 +161,40 @@ interface MasroufiDataSource {
         userId: String = requireUserId()
     ): List<TransactionItem> = emptyList()
 
+    // --- Phase 8A: Split Transactions & Custom Tags ---
+    fun observeTags(userId: String = requireUserId()): Flow<List<com.example.domain.TagItem>> =
+        kotlinx.coroutines.flow.flowOf(emptyList())
+
+    suspend fun getTags(userId: String = requireUserId()): List<com.example.domain.TagItem> = emptyList()
+
+    suspend fun getSplitsForUser(userId: String = requireUserId()): List<com.example.domain.TransactionSplitItem> =
+        emptyList()
+
+    suspend fun getTransactionTagsForUser(userId: String = requireUserId()): List<com.example.domain.TransactionTagLink> =
+        emptyList()
+
+    suspend fun upsertTag(
+        tag: com.example.domain.TagItem,
+        userId: String = requireUserId()
+    ): com.example.domain.TagItem = tag
+
+    suspend fun renameOrUpdateTag(
+        tagId: String,
+        newName: String,
+        newColorHex: String,
+        userId: String = requireUserId()
+    ): com.example.domain.TagItem? = null
+
+    suspend fun deleteTag(tagId: String, userId: String = requireUserId()) {}
+
+    suspend fun upsertTransactionWithSplitsAndTags(
+        tx: TransactionItem,
+        splits: List<com.example.domain.TransactionSplitItem> = tx.splits,
+        tags: List<com.example.domain.TagItem> = tx.tags,
+        explicitlyClearSplitsForTransfer: Boolean = false,
+        userId: String = requireUserId()
+    ): String = upsertTransaction(tx, userId)
+
     suspend fun restoreFullBackupAtomically(
         profile: UserProfile?,
         customPrefsItem: FinancialItem?,
@@ -181,11 +215,14 @@ interface MasroufiDataSource {
         staleLoanIdsToDelete: List<String> = emptyList(),
         staleLoanRepaymentIdsToDelete: List<String> = emptyList(),
         recurringRules: List<com.example.domain.RecurringRuleItem> = emptyList(),
-        staleRecurringRuleIdsToDelete: List<String> = emptyList()
+        staleRecurringRuleIdsToDelete: List<String> = emptyList(),
+        transactionSplits: List<com.example.domain.TransactionSplitItem> = emptyList(),
+        tags: List<com.example.domain.TagItem> = emptyList(),
+        transactionTags: List<com.example.domain.TransactionTagLink> = emptyList()
     )
 
     suspend fun adoptLocalDataIntoUser(
-        sourceUserId: String = MasroufiRepository.LOCAL_DEVICE_USER_ID,
+        sourceUserId: String = LOCAL_DEVICE_USER_ID,
         targetUserId: String = requireUserId()
     ): Int = 0
 }

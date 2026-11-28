@@ -330,6 +330,37 @@ fun HistoryScreen(
                                 }
                             }
 
+                            if (state.tags.isNotEmpty()) {
+                                val splitTagUi = remember(lang) { splitAndTagStringsFor(lang) }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .testTag("history_tag_filter_row"),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    FilterChip(
+                                        selected = state.filterState.selectedTagId == null,
+                                        onClick = { onUpdateFilter { it.copy(selectedTagId = null) } },
+                                        label = { Text(splitTagUi.tagFilterAll, fontSize = 12.sp) }
+                                    )
+                                    state.tags.forEach { tag ->
+                                        val isSel = state.filterState.selectedTagId == tag.id
+                                        FilterChip(
+                                            selected = isSel,
+                                            onClick = {
+                                                onUpdateFilter { curF ->
+                                                    curF.copy(selectedTagId = if (isSel) null else tag.id)
+                                                }
+                                            },
+                                            label = { Text("#${tag.name}", fontSize = 12.sp) },
+                                            modifier = Modifier.testTag("history_tag_filter_${tag.normalizedName}")
+                                        )
+                                    }
+                                }
+                            }
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -911,6 +942,10 @@ internal fun SwipeableTransactionRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (tx.isSplit || tx.tags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TransactionSplitAndTagsBadgesRow(tx = tx, lang = lang)
+                        }
                     }
                 }
 

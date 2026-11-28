@@ -17,6 +17,10 @@ import com.example.domain.RecurrenceFrequency
 import com.example.domain.RecurrencePostingMode
 import com.example.domain.RecurrenceScheduleEngine
 import com.example.domain.RecurringRuleItem
+import com.example.domain.TagItem
+import com.example.domain.TagNormalizer
+import com.example.domain.TransactionSplitItem
+import com.example.domain.TransactionTagLink
 import com.masroufi.core.Money
 import com.masroufi.credit.data.SavedCreditEntity
 
@@ -93,7 +97,11 @@ internal object MasroufiEntityMappers {
         updatedAtEpochMs = updatedAtEpochMs
     )
 
-    fun TransactionItem.toEntity(uid: String, nowMs: Long = System.currentTimeMillis()): TransactionEntity {
+    fun TransactionItem.toEntity(
+        uid: String,
+        nowMs: Long = System.currentTimeMillis(),
+        tagsTextOverride: String? = null
+    ): TransactionEntity {
         val safeId = sanitizeId(id, "tx", nowMs)
         val safeType = if (type in listOf("expense", "income", "transfer", "transfer_out", "transfer_in")) {
             type
@@ -125,6 +133,7 @@ internal object MasroufiEntityMappers {
         val cleanTransferGroup = transferGroupId?.trim()?.takeIf { it.isNotBlank() }?.take(128)
         val cleanLoanId = loanId?.trim()?.takeIf { it.isNotBlank() }?.take(128)
         val cleanOccurrenceKey = recurringOccurrenceKey?.trim()?.takeIf { it.isNotBlank() }?.take(160)
+        val resolvedTagsText = (tagsTextOverride ?: TagNormalizer.buildFtsTagsText(tags)).take(500)
         return TransactionEntity(
             id = safeId,
             userId = uid,
@@ -141,7 +150,8 @@ internal object MasroufiEntityMappers {
             updatedAtEpochMs = updatedMs,
             transferGroupId = cleanTransferGroup,
             loanId = cleanLoanId,
-            recurringOccurrenceKey = cleanOccurrenceKey
+            recurringOccurrenceKey = cleanOccurrenceKey,
+            tagsText = resolvedTagsText
         )
     }
 
@@ -448,4 +458,98 @@ internal object MasroufiEntityMappers {
         createdAtEpochMs = createdAtEpochMs,
         updatedAtEpochMs = updatedAtEpochMs
     )
+
+    fun TransactionSplitItem.toEntity(
+        uid: String,
+        parentTransactionId: String = transactionId,
+        indexFallback: Int = sortOrder,
+        nowMs: Long = System.currentTimeMillis()
+    ): TransactionSplitEntity {
+        val safeTxId = sanitizeId(parentTransactionId, "tx", nowMs)
+        val safeId = sanitizeId(
+            id.ifBlank { "${safeTxId}_sp_$indexFallback" },
+            "sp",
+            nowMs
+        )
+        val normEnv = (
+            DefaultCategoryResolver.canonicalDefaultId(envelopeKey)
+                ?: DefaultCategoryResolver.canonicalDefaultId(category)
+                ?: envelopeKey.trim().ifBlank { "autre" }
+            ).take(60)
+        val normCat = DefaultCategoryResolver.normalizeStoredCategoryValue(
+            category.ifBlank { normEnv },
+            normEnv
+        ).take(120)
+        return TransactionSplitEntity(
+            id = safeId,
+            transactionId = safeTxId,
+            userId = uid,
+            envelopeKey = normEnv,
+            category = normCat,
+            amountCentimes = amount.coerceIn(Money.ONE_CENTIME, Money.MAX_STORABLE).centimes,
+            note = note.trim().take(160),
+            sortOrder = sortOrder.coerceAtLeast(0)
+        )
+    }
+
+    fun TransactionSplitEntity.toDomain(): TransactionSplitItem {
+        val normEnv = DefaultCategoryResolver.canonicalDefaultId(envelopeKey)
+            ?: DefaultCategoryResolver.canonicalDefaultId(category)
+            ?: envelopeKey.ifBlank { "autre" }
+        val normCat = DefaultCategoryResolver.normalizeStoredCategoryValue(
+            category.ifBlank { normEnv },
+            normEnv
+        )
+        return TransactionSplitItem(
+            id = id,
+            transactionId = transactionId,
+            userId = userId,
+            envelopeKey = normEnv,
+            category = normCat,
+            amount = Money.fromCentimes(amountCentimes.coerceAtLeast(0L)),
+            note = note,
+            sortOrder = sortOrder
+        )
+    }
+
+    fun TagItem.toEntity(uid: String, nowMs: Long = System.currentTimeMillis()): TagEntity {
+        val safeDisplay = TagNormalizer.normalizeDisplayName(name).ifBlank { "tag" }
+        val safeNormalized = TagNormalizer.normalizeKey(safeDisplay).ifBlank { "tag" }
+        val safeId = sanitizeId(id, "tag", nowMs)
+        val createdMs = createdAtEpochMs.takeIf { it > 0L } ?: nowMs
+        val updatedMs = updatedAtEpochMs.takeIf { it > 0L } ?: nowMs
+        return TagEntity(
+            id = safeId,
+            userId = uid,
+            name = safeDisplay,
+            normalizedName = safeNormalized,
+            colorHex = TagNormalizer.sanitizeColorHex(colorHex),
+            createdAtEpochMs = createdMs,
+            updatedAtEpochMs = updatedMs
+        )
+    }
+
+    fun TagEntity.toDomain(): TagItem = TagItem(
+        id = id,
+        userId = userId,
+        name = name,
+        normalizedName = normalizedName,
+        colorHex = TagNormalizer.sanitizeColorHex(colorHex),
+        createdAtEpochMs = createdAtEpochMs,
+        updatedAtEpochMs = updatedAtEpochMs
+    )
+
+    fun TransactionTagLink.toEntity(uid: String): TransactionTagCrossRefEntity =
+        TransactionTagCrossRefEntity(
+            transactionId = transactionId.trim().take(128),
+            tagId = tagId.trim().take(128),
+            userId = uid
+        )
+
+    fun TransactionTagCrossRefEntity.toDomain(): TransactionTagLink = TransactionTagLink(
+        transactionId = transactionId,
+        tagId = tagId,
+        userId = userId
+    )
 }
+

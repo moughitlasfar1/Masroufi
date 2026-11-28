@@ -23,12 +23,17 @@ import com.example.domain.RecurrencePostingMode
 import com.example.domain.RecurrenceScheduleEngine
 import com.example.domain.RecurringPostResult
 import com.example.domain.RecurringRuleItem
+import com.example.domain.TagItem
+import com.example.domain.TagNormalizer
+import com.example.domain.TransactionSplitItem
+import com.example.domain.TransactionTagLink
 import com.example.platform.PlatformCloudBridge
 import com.masroufi.core.Money
 import com.masroufi.credit.data.SavedCreditEntity
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 /**
@@ -76,6 +81,30 @@ class RoomMasroufiRepository(
         return dao.observeProfile(uid).map { it?.toDomain() }
     }
 
+    private fun hydrateTransactions(
+        txEntities: List<TransactionEntity>,
+        splitEntities: List<TransactionSplitEntity>,
+        tagEntities: List<TagEntity>,
+        tagLinkEntities: List<TransactionTagCrossRefEntity>
+    ): List<TransactionItem> {
+        if (txEntities.isEmpty()) return emptyList()
+        val splitsByTx = splitEntities.groupBy { it.transactionId }
+        val tagsById = tagEntities.associate { it.id to it.toDomain() }
+        val tagIdsByTx = tagLinkEntities.groupBy({ it.transactionId }, { it.tagId })
+        return txEntities.map { entity ->
+            val domain = entity.toDomain()
+            val txSplits = splitsByTx[entity.id]
+                .orEmpty()
+                .sortedBy { it.sortOrder }
+                .map { it.toDomain() }
+            val txTags = tagIdsByTx[entity.id]
+                .orEmpty()
+                .mapNotNull { tagsById[it] }
+                .sortedBy { it.normalizedName }
+            domain.copy(splits = txSplits, tags = txTags)
+        }
+    }
+
     override fun observeTransactions(
         userId: String,
         minIsoDate: String?
@@ -87,7 +116,14 @@ class RoomMasroufiRepository(
         } else {
             dao.observeTransactions(uid)
         }
-        return source.map { list -> list.map { it.toDomain() } }
+        return combine(
+            source,
+            dao.observeSplitsForUser(uid),
+            dao.observeTags(uid),
+            dao.observeTransactionTagsForUser(uid)
+        ) { txs, splits, tags, tagLinks ->
+            hydrateTransactions(txs, splits, tags, tagLinks)
+        }
     }
 
     override fun observeAccounts(userId: String): Flow<List<AccountItem>> {
@@ -120,24 +156,60 @@ class RoomMasroufiRepository(
     }
 
     override suspend fun upsertTransaction(tx: TransactionItem, userId: String): String {
+        return upsertTransactionWithSplitsAndTags(
+            tx = tx,
+            splits = tx.splits,
+            tags = tx.tags,
+            explicitlyClearSplitsForTransfer = false,
+            userId = userId
+        )
+    }
+
+    override suspend fun upsertTransactionWithSplitsAndTags(
+        tx: TransactionItem,
+        splits: List<TransactionSplitItem>,
+        tags: List<TagItem>,
+        explicitlyClearSplitsForTransfer: Boolean,
+        userId: String
+    ): String {
         val uid = requireUserId(userId)
         val now = System.currentTimeMillis()
         val entity = tx.toEntity(uid, now)
-        dao.upsertTransaction(entity)
-        val committed = entity.toDomain()
+        val splitEntities = splits.mapIndexed { idx, sp ->
+            sp.toEntity(uid, parentTransactionId = entity.id, indexFallback = idx, nowMs = now)
+        }
+        val tagEntities = tags.mapNotNull { t ->
+            val clean = TagNormalizer.normalizeDisplayName(t.name)
+            if (clean.isBlank()) null else t.toEntity(uid, now)
+        }
+        val tagIds = tagEntities.map { it.id }
+
+        dao.upsertTransactionWithSplitsAndTagsAtomically(
+            userId = uid,
+            tx = entity,
+            splits = splitEntities,
+            tagsToUpsert = tagEntities,
+            tagIds = tagIds,
+            explicitlyClearSplitsForTransfer = explicitlyClearSplitsForTransfer
+        )
+        val committed = getTransactionById(uid, entity.id) ?: entity.toDomain()
         notifyRemoteMirror("upsertTransaction") { it.onTransactionUpserted(uid, committed) }
         return entity.id
     }
 
     override suspend fun getTransactionById(targetUserId: String, txId: String): TransactionItem? {
         if (txId.isBlank()) return null
-        return dao.getTransactionById(targetUserId, txId)?.toDomain()
+        val txEntity = dao.getTransactionById(targetUserId, txId) ?: return null
+        val splits = dao.getSplitsForTransaction(targetUserId, txId)
+        val links = dao.getTransactionTagsForTransaction(targetUserId, txId)
+        val tags = if (links.isEmpty()) emptyList() else dao.getTags(targetUserId)
+        return hydrateTransactions(listOf(txEntity), splits, tags, links).firstOrNull()
     }
 
     override suspend fun deleteTransaction(txId: String, userId: String) {
         if (txId.isBlank()) return
         val uid = requireUserId(userId)
-        dao.deleteTransaction(uid, txId)
+        dao.deleteTransactionWithChildrenAtomically(uid, txId)
         notifyRemoteMirror("deleteTransaction") { it.onTransactionDeleted(uid, txId) }
     }
 
@@ -511,7 +583,7 @@ class RoomMasroufiRepository(
         val cleanGroup = transferGroupId.trim()
         if (cleanGroup.isBlank()) return 0
         val uid = requireUserId(userId)
-        return dao.deleteTransactionsByTransferGroup(uid, cleanGroup)
+        return dao.deleteTransferGroupWithChildrenAtomically(uid, cleanGroup)
     }
 
     override suspend fun recordLoanRepayment(
@@ -741,7 +813,7 @@ class RoomMasroufiRepository(
         return postedCount
     }
 
-    // --- Phase 7A: Room FTS4 + Multi-Criteria Exact-Centimes Search ---
+    // --- Phase 7A & 8A: Room FTS4 + Multi-Criteria Exact-Centimes Search (Split & Tag Aware) ---
 
     override fun observeSearchTransactions(
         criteria: com.example.domain.TransactionSearchCriteria,
@@ -761,7 +833,8 @@ class RoomMasroufiRepository(
                 envelopeKey = criteria.normalizedEnvelopeKey,
                 txType = criteria.normalizedType,
                 loanId = criteria.normalizedLoanId,
-                loanLinkedOnly = criteria.loanLinkedOnly
+                loanLinkedOnly = criteria.loanLinkedOnly,
+                tagId = criteria.normalizedTagId
             )
         } else {
             dao.observeSearchTransactionsFiltered(
@@ -774,10 +847,18 @@ class RoomMasroufiRepository(
                 envelopeKey = criteria.normalizedEnvelopeKey,
                 txType = criteria.normalizedType,
                 loanId = criteria.normalizedLoanId,
-                loanLinkedOnly = criteria.loanLinkedOnly
+                loanLinkedOnly = criteria.loanLinkedOnly,
+                tagId = criteria.normalizedTagId
             )
         }
-        return flow.map { list -> list.map { it.toDomain() } }
+        return combine(
+            flow,
+            dao.observeSplitsForUser(uid),
+            dao.observeTags(uid),
+            dao.observeTransactionTagsForUser(uid)
+        ) { txs, splits, tags, tagLinks ->
+            hydrateTransactions(txs, splits, tags, tagLinks)
+        }
     }
 
     override suspend fun searchTransactions(
@@ -798,7 +879,8 @@ class RoomMasroufiRepository(
                 envelopeKey = criteria.normalizedEnvelopeKey,
                 txType = criteria.normalizedType,
                 loanId = criteria.normalizedLoanId,
-                loanLinkedOnly = criteria.loanLinkedOnly
+                loanLinkedOnly = criteria.loanLinkedOnly,
+                tagId = criteria.normalizedTagId
             )
         } else {
             dao.searchTransactionsFiltered(
@@ -811,10 +893,81 @@ class RoomMasroufiRepository(
                 envelopeKey = criteria.normalizedEnvelopeKey,
                 txType = criteria.normalizedType,
                 loanId = criteria.normalizedLoanId,
-                loanLinkedOnly = criteria.loanLinkedOnly
+                loanLinkedOnly = criteria.loanLinkedOnly,
+                tagId = criteria.normalizedTagId
             )
         }
-        return entities.map { it.toDomain() }
+        if (entities.isEmpty()) return emptyList()
+        val splits = dao.getSplitsForUser(uid)
+        val tags = dao.getTags(uid)
+        val links = dao.getTransactionTagsForUser(uid)
+        return hydrateTransactions(entities, splits, tags, links)
+    }
+
+    // --- Phase 8A: Custom Tags & Splits Queries / Mutations ---
+
+    override fun observeTags(userId: String): Flow<List<TagItem>> {
+        val uid = requireUserId(userId)
+        return dao.observeTags(uid).map { list -> list.map { it.toDomain() } }
+    }
+
+    override suspend fun getTags(userId: String): List<TagItem> {
+        val uid = requireUserId(userId)
+        return dao.getTags(uid).map { it.toDomain() }
+    }
+
+    override suspend fun getSplitsForUser(userId: String): List<TransactionSplitItem> {
+        val uid = requireUserId(userId)
+        return dao.getSplitsForUser(uid).map { it.toDomain() }
+    }
+
+    override suspend fun getTransactionTagsForUser(userId: String): List<TransactionTagLink> {
+        val uid = requireUserId(userId)
+        return dao.getTransactionTagsForUser(uid).map { it.toDomain() }
+    }
+
+    override suspend fun upsertTag(tag: TagItem, userId: String): TagItem {
+        val uid = requireUserId(userId)
+        val now = System.currentTimeMillis()
+        val cleanName = TagNormalizer.normalizeDisplayName(tag.name)
+        val normKey = TagNormalizer.normalizeKey(cleanName)
+        require(normKey.isNotBlank()) { "Le nom du tag ne peut pas être vide." }
+
+        val existing = dao.getTagByNormalizedName(uid, normKey)
+        if (existing != null) {
+            return existing.toDomain()
+        }
+        val entity = tag.copy(
+            id = tag.id.ifBlank { "tag_${now}_${UUID.randomUUID().toString().replace("-", "").take(6)}" },
+            name = cleanName,
+            normalizedName = normKey,
+            colorHex = TagNormalizer.sanitizeColorHex(tag.colorHex)
+        ).toEntity(uid, now)
+        dao.upsertTag(entity)
+        return entity.toDomain()
+    }
+
+    override suspend fun renameOrUpdateTag(
+        tagId: String,
+        newName: String,
+        newColorHex: String,
+        userId: String
+    ): TagItem? {
+        if (tagId.isBlank()) return null
+        val uid = requireUserId(userId)
+        return dao.renameOrUpdateTagAtomically(
+            userId = uid,
+            tagId = tagId.trim(),
+            newName = newName,
+            newColorHex = newColorHex,
+            nowMs = System.currentTimeMillis()
+        )?.toDomain()
+    }
+
+    override suspend fun deleteTag(tagId: String, userId: String) {
+        if (tagId.isBlank()) return
+        val uid = requireUserId(userId)
+        dao.deleteTagAtomically(uid, tagId.trim())
     }
 
     override suspend fun restoreFullBackupAtomically(
@@ -837,7 +990,10 @@ class RoomMasroufiRepository(
         staleLoanIdsToDelete: List<String>,
         staleLoanRepaymentIdsToDelete: List<String>,
         recurringRules: List<RecurringRuleItem>,
-        staleRecurringRuleIdsToDelete: List<String>
+        staleRecurringRuleIdsToDelete: List<String>,
+        transactionSplits: List<TransactionSplitItem>,
+        tags: List<TagItem>,
+        transactionTags: List<TransactionTagLink>
     ) {
         val uid = requireUserId(userId)
         val now = System.currentTimeMillis()
@@ -865,11 +1021,61 @@ class RoomMasroufiRepository(
             if (customPrefsEntity != null) add("custom_prefs")
         }
 
+        val txIdMap = LinkedHashMap<String, String>()
         val txEntities = transactions.mapIndexed { idx, tx ->
             val cleanId = tx.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "tx_restored_$idx" }
+            txIdMap[tx.id] = cleanId
             tx.copy(id = cleanId).toEntity(uid, now)
         }
         val restoredTxIds = txEntities.map { it.id }.toSet()
+
+        // Deduplicate restored tags by normalizedName to respect unique(userId, normalizedName)
+        val tagEntitiesByNorm = LinkedHashMap<String, TagEntity>()
+        val tagIdMap = LinkedHashMap<String, String>()
+        tags.forEachIndexed { idx, tag ->
+            val cleanDisplay = TagNormalizer.normalizeDisplayName(tag.name)
+            val normKey = TagNormalizer.normalizeKey(cleanDisplay)
+            if (normKey.isBlank()) return@forEachIndexed
+            val existing = tagEntitiesByNorm[normKey]
+            if (existing != null) {
+                tagIdMap[tag.id] = existing.id
+            } else {
+                val cleanId = tag.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "tag_restored_$idx" }
+                val entity = tag.copy(id = cleanId, name = cleanDisplay, normalizedName = normKey).toEntity(uid, now)
+                tagEntitiesByNorm[normKey] = entity
+                tagIdMap[tag.id] = entity.id
+            }
+        }
+        val tagEntities = tagEntitiesByNorm.values.toList()
+        val validTagIds = tagEntities.map { it.id }.toSet()
+
+        // Collect transaction splits from explicit list (or embedded tx.splits fallback)
+        val rawSplits = if (transactionSplits.isNotEmpty()) {
+            transactionSplits
+        } else {
+            transactions.flatMap { tx -> tx.splits.map { it.copy(transactionId = tx.id) } }
+        }
+        val splitEntities = rawSplits.mapIndexedNotNull { idx, sp ->
+            val mappedTxId = txIdMap[sp.transactionId]
+                ?: sp.transactionId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            if (mappedTxId !in restoredTxIds) return@mapIndexedNotNull null
+            sp.copy(transactionId = mappedTxId).toEntity(uid, parentTransactionId = mappedTxId, indexFallback = idx, nowMs = now)
+        }
+
+        // Collect transaction-tag cross-refs from explicit list (or embedded tx.tags fallback)
+        val rawTagLinks = if (transactionTags.isNotEmpty()) {
+            transactionTags
+        } else {
+            transactions.flatMap { tx -> tx.tags.map { tag -> TransactionTagLink(tx.id, tag.id, uid) } }
+        }
+        val tagLinkEntities = rawTagLinks.mapNotNull { link ->
+            val mappedTxId = txIdMap[link.transactionId]
+                ?: link.transactionId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            val mappedTagId = tagIdMap[link.tagId]
+                ?: link.tagId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            if (mappedTxId !in restoredTxIds || mappedTagId !in validTagIds) return@mapNotNull null
+            TransactionTagCrossRefEntity(transactionId = mappedTxId, tagId = mappedTagId, userId = uid)
+        }.distinctBy { it.transactionId to it.tagId }
 
         val creditEntities = savedCredits.mapIndexed { idx, credit ->
             val cleanId = credit.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "credit_restored_$idx" }
@@ -935,7 +1141,11 @@ class RoomMasroufiRepository(
             staleLoanIdsToDelete = safeStaleLoans,
             staleLoanRepaymentIdsToDelete = safeStaleRepayments,
             recurringRules = recurringEntities,
-            staleRecurringRuleIdsToDelete = safeStaleRecurring
+            staleRecurringRuleIdsToDelete = safeStaleRecurring,
+            transactionSplits = splitEntities,
+            tags = tagEntities,
+            transactionTags = tagLinkEntities,
+            replaceAllSplitsAndTagsForUser = true
         )
         onChunkProgress(1, 1)
 

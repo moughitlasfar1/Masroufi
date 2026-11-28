@@ -23,8 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -36,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -65,6 +68,11 @@ import com.example.data.EnvelopeConfig
 import com.example.data.TransactionItem
 import com.example.domain.AppStrings
 import com.example.domain.PayCycleEngine
+import com.example.domain.SplitTransactionValidator
+import com.example.domain.SplitValidationResult
+import com.example.domain.TagItem
+import com.example.domain.TagNormalizer
+import com.example.domain.TransactionSplitItem
 import com.example.notifications.MasroufiNotificationManager
 import com.example.ui.theme.AccentAmber
 import com.example.ui.theme.AccentCoral
@@ -78,6 +86,7 @@ import com.masroufi.importer.domain.ImporterStrings
 import com.masroufi.importer.presentation.ScanReceiptActionChip
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,7 +98,10 @@ fun TransactionEditorSheet(
     autoLaunchVoice: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (String, String, Money, String, String, String, String, String, String) -> Unit,
-    onDelete: ((TransactionItem) -> Unit)? = null
+    onDelete: ((TransactionItem) -> Unit)? = null,
+    availableTags: List<TagItem> = state.tags,
+    onCreateTag: ((String, String, (Result<TagItem>) -> Unit) -> Unit)? = null,
+    onSaveWithDetails: ((String, String, Money, String, String, String, String, String, String, List<TransactionSplitItem>, List<TagItem>, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cur = state.customPrefs.currencySymbol.ifBlank { "DH" }
@@ -170,6 +182,15 @@ fun TransactionEditorSheet(
     var receiptScanNotice by remember { mutableStateOf<String?>(null) }
     var receiptScanIsWarning by remember { mutableStateOf(false) }
     val importerStrings = remember(lang) { ImporterStrings.forLang(lang) }
+    val splitTagStrings = remember(lang) { splitAndTagStringsFor(lang) }
+
+    // Phase 8A: Split transactions (expenses & incomes only; transfers strictly excluded) and custom tags
+    var activeSplits by remember(existingTx) { mutableStateOf(existingTx?.splits ?: emptyList()) }
+    var selectedTags by remember(existingTx) { mutableStateOf(existingTx?.tags ?: emptyList()) }
+    var explicitlyClearedSplitsForTransfer by remember(existingTx) { mutableStateOf(false) }
+    var showSplitEditorSheet by remember { mutableStateOf(false) }
+    var showConfirmClearSplitsForTransfer by remember { mutableStateOf(false) }
+    val existingHadSplits = existingTx?.splits?.isNotEmpty() == true
 
     val baseCurrencyCode = PayCycleEngine.normalizeCurrencyCode(cur)
     var entryCurrency by remember { mutableStateOf(baseCurrencyCode) }
@@ -234,6 +255,30 @@ fun TransactionEditorSheet(
             return false
         }
 
+        // Phase 8A Safeguard #3: enforce exact Long-centimes split sum & non-transfer invariants before saving
+        val effectiveSplits = if (SplitTransactionValidator.isTransferType(txType)) emptyList() else activeSplits
+        val splitValidation = SplitTransactionValidator.validate(
+            txType = txType,
+            parentAmount = convertedAmt,
+            splits = effectiveSplits,
+            existingHadSplits = existingHadSplits,
+            explicitlyClearSplitsForTransfer = explicitlyClearedSplitsForTransfer
+        )
+        if (!splitValidation.isValid) {
+            dateError = when (splitValidation) {
+                is SplitValidationResult.CannotConvertSplitToTransferWithoutClearing ->
+                    splitTagStrings.splitTransferConfirmBody
+                is SplitValidationResult.SumMismatch ->
+                    splitTagStrings.splitMismatchBanner
+                is SplitValidationResult.MinimumTwoSplitsRequired ->
+                    splitTagStrings.splitMinTwoHint
+                is SplitValidationResult.NonPositiveSplitAmount ->
+                    splitTagStrings.splitPositiveHint
+                else -> splitTagStrings.splitMismatchBanner
+            }
+            return false
+        }
+
         if (existingTx == null && !ignoreDuplicateCheck) {
             val dup = PayCycleEngine.findRecentDuplicateTransaction(
                 type = txType,
@@ -267,18 +312,49 @@ fun TransactionEditorSheet(
         } else {
             baseDesc
         }
+        val resolvedEnvKey = if (txType == "transfer") {
+            "autre"
+        } else if (effectiveSplits.isNotEmpty()) {
+            effectiveSplits.first().envelopeKey.ifBlank { overrideEnvKey }
+        } else {
+            overrideEnvKey
+        }
+        val resolvedCat = if (txType == "transfer") {
+            "Transfert"
+        } else if (effectiveSplits.isNotEmpty()) {
+            effectiveSplits.first().category.ifBlank { overrideCategory }
+        } else {
+            overrideCategory
+        }
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        onSave(
-            existingTx?.id ?: "",
-            txType,
-            convertedAmt,
-            if (txType == "transfer") "Transfert" else overrideCategory,
-            if (txType == "transfer") "autre" else overrideEnvKey,
-            effectiveAccountId,
-            if (txType == "transfer") toAccountId else "",
-            finalDesc,
-            normalizedDate
-        )
+        if (onSaveWithDetails != null) {
+            onSaveWithDetails(
+                existingTx?.id ?: "",
+                txType,
+                convertedAmt,
+                resolvedCat,
+                resolvedEnvKey,
+                effectiveAccountId,
+                if (txType == "transfer") toAccountId else "",
+                finalDesc,
+                normalizedDate,
+                effectiveSplits,
+                selectedTags,
+                explicitlyClearedSplitsForTransfer
+            )
+        } else {
+            onSave(
+                existingTx?.id ?: "",
+                txType,
+                convertedAmt,
+                resolvedCat,
+                resolvedEnvKey,
+                effectiveAccountId,
+                if (txType == "transfer") toAccountId else "",
+                finalDesc,
+                normalizedDate
+            )
+        }
         onDismiss()
         return true
     }
@@ -320,6 +396,69 @@ fun TransactionEditorSheet(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+
+    if (showConfirmClearSplitsForTransfer) {
+        AlertDialog(
+            onDismissRequest = { showConfirmClearSplitsForTransfer = false },
+            modifier = Modifier.testTag("tx_confirm_clear_splits_transfer_dialog"),
+            title = { Text(splitTagStrings.splitTransferConfirmTitle, fontWeight = FontWeight.ExtraBold) },
+            text = { Text(splitTagStrings.splitTransferConfirmBody) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        activeSplits = emptyList()
+                        explicitlyClearedSplitsForTransfer = true
+                        txType = "transfer"
+                        dateError = null
+                        showConfirmClearSplitsForTransfer = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("tx_confirm_clear_splits_transfer_btn")
+                ) {
+                    Text(splitTagStrings.splitTransferConfirmAction, fontWeight = FontWeight.ExtraBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirmClearSplitsForTransfer = false },
+                    modifier = Modifier.testTag("tx_cancel_clear_splits_transfer_btn")
+                ) {
+                    Text(splitTagStrings.cancelBtn)
+                }
+            }
+        )
+    }
+
+    if (showSplitEditorSheet && !SplitTransactionValidator.isTransferType(txType)) {
+        val currentConvertedAmt = computeConvertedAmount()
+        SplitTransactionEditorSheet(
+            parentType = txType,
+            parentTotalAmount = currentConvertedAmt,
+            envelopes = state.envelopes.map { it.config },
+            initialSplits = activeSplits,
+            defaultEnvelopeKey = selectedEnvelopeKey,
+            currencySymbol = cur,
+            lang = lang,
+            hideAmounts = state.hideAmounts,
+            onApplySplits = { newSplits ->
+                activeSplits = newSplits
+                explicitlyClearedSplitsForTransfer = false
+                dateError = null
+                newSplits.firstOrNull()?.let { first ->
+                    selectedEnvelopeKey = first.envelopeKey
+                    customCategory = first.category
+                }
+            },
+            onClearSplits = {
+                activeSplits = emptyList()
+                dateError = null
+            },
+            onDismiss = { showSplitEditorSheet = false }
+        )
     }
 
     ModalBottomSheet(
@@ -385,8 +524,14 @@ fun TransactionEditorSheet(
                                 .clip(CircleShape)
                                 .clickable {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    txType = typeKey
+                                    if (typeKey == "transfer" && (activeSplits.isNotEmpty() || (existingHadSplits && !explicitlyClearedSplitsForTransfer))) {
+                                        showConfirmClearSplitsForTransfer = true
+                                    } else {
+                                        txType = typeKey
+                                        dateError = null
+                                    }
                                 }
+                                .testTag("tx_type_tab_$typeKey")
                         ) {
                             Text(
                                 text = label,
@@ -628,7 +773,7 @@ fun TransactionEditorSheet(
                                 selectedEnvelopeKey = env.config.key
                                 customCategory = catLabel
                                 duplicateWarningTx = null
-                                if (twoTapInstantSave && evaluateKeypadExpression(amountText).isPositive) {
+                                if (twoTapInstantSave && activeSplits.isEmpty() && evaluateKeypadExpression(amountText).isPositive) {
                                     tryCommitTransaction(
                                         overrideCategory = catLabel,
                                         overrideEnvKey = env.config.key
@@ -646,6 +791,112 @@ fun TransactionEditorSheet(
                             label = { Text(catLabel.take(22)) },
                             modifier = Modifier.testTag("tx_cat_chip_${env.config.key}")
                         )
+                    }
+                }
+
+                // Phase 8A: Split Transaction Action Card (Expenses & Incomes only; hidden on Transfers)
+                val currentConvertedAmt = computeConvertedAmount()
+                val currentSplitValidation = if (activeSplits.isNotEmpty()) {
+                    SplitTransactionValidator.validate(
+                        txType = txType,
+                        parentAmount = currentConvertedAmt,
+                        splits = activeSplits
+                    )
+                } else SplitValidationResult.Valid
+                val isSplitMismatch = activeSplits.isNotEmpty() && !currentSplitValidation.isValid
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = when {
+                        isSplitMismatch -> AccentCoral.copy(alpha = 0.14f)
+                        activeSplits.isNotEmpty() -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            isSplitMismatch -> AccentCoral.copy(alpha = 0.65f)
+                            activeSplits.isNotEmpty() -> MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                        }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tx_split_section_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CallSplit,
+                                    contentDescription = null,
+                                    tint = if (isSplitMismatch) AccentCoral else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (activeSplits.isNotEmpty()) {
+                                        splitTagStrings.splitBadgeFormat(activeSplits.size)
+                                    } else {
+                                        splitTagStrings.splitSectionTitle
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSplitMismatch) AccentCoral else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    if (currentConvertedAmt.isPositive) {
+                                        showSplitEditorSheet = true
+                                    }
+                                },
+                                enabled = currentConvertedAmt.isPositive,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.testTag("tx_split_toggle_btn")
+                            ) {
+                                Text(
+                                    text = if (activeSplits.isNotEmpty()) splitTagStrings.splitEditBtn else splitTagStrings.splitAddBtn,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+
+                        if (activeSplits.isNotEmpty()) {
+                            val summaryLine = activeSplits.joinToString(" · ") { sp ->
+                                val name = state.envelopes.firstOrNull { it.config.key == sp.envelopeKey }
+                                    ?.config?.localizedName(lang) ?: sp.category
+                                "$name ${PayCycleEngine.formatAmountOrMask(sp.amount, state.hideAmounts)} $cur"
+                            }
+                            Text(
+                                text = summaryLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (isSplitMismatch) {
+                            Text(
+                                text = splitTagStrings.splitMismatchBanner,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AccentCoral,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("tx_split_mismatch_warning")
+                            )
+                        }
                     }
                 }
             }
@@ -870,6 +1121,49 @@ fun TransactionEditorSheet(
                                 }
                             }
                         }
+
+                        // Phase 8A: Inline Custom Tag Chips + Autocomplete Selector
+                        InlineTagSelectorSection(
+                            selectedTags = selectedTags,
+                            availableTags = availableTags,
+                            lang = lang,
+                            onAddTag = { tag ->
+                                val key = tag.normalizedName.ifBlank { TagNormalizer.normalizeKey(tag.name) }
+                                if (selectedTags.none { it.normalizedName.ifBlank { TagNormalizer.normalizeKey(it.name) } == key }) {
+                                    selectedTags = selectedTags + tag
+                                }
+                            },
+                            onRemoveTag = { tag ->
+                                val key = tag.normalizedName.ifBlank { TagNormalizer.normalizeKey(tag.name) }
+                                selectedTags = selectedTags.filterNot {
+                                    it.normalizedName.ifBlank { TagNormalizer.normalizeKey(it.name) } == key
+                                }
+                            },
+                            onCreateTag = { cleanName ->
+                                val norm = TagNormalizer.normalizeKey(cleanName)
+                                if (norm.isNotEmpty() && selectedTags.none { it.normalizedName == norm }) {
+                                    val colorHex = TagNormalizer.TAG_COLOR_PALETTE[
+                                        (availableTags.size + selectedTags.size) % TagNormalizer.TAG_COLOR_PALETTE.size
+                                    ]
+                                    if (onCreateTag != null) {
+                                        onCreateTag(cleanName, colorHex) { result ->
+                                            result.onSuccess { created ->
+                                                if (selectedTags.none { it.normalizedName == created.normalizedName }) {
+                                                    selectedTags = selectedTags + created
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        selectedTags = selectedTags + TagItem(
+                                            id = "tag_${UUID.randomUUID()}",
+                                            name = cleanName,
+                                            normalizedName = norm,
+                                            colorHex = colorHex
+                                        )
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }

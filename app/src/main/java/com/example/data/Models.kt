@@ -276,10 +276,15 @@ data class TransactionItem(
     val loanId: String? = null,
     val recurringOccurrenceKey: String? = null,
     val createdAtEpochMs: Long = 0L,
-    val updatedAtEpochMs: Long = 0L
+    val updatedAtEpochMs: Long = 0L,
+    val splits: List<com.example.domain.TransactionSplitItem> = emptyList(),
+    val tags: List<com.example.domain.TagItem> = emptyList()
 ) {
     fun isTransferType(): Boolean =
         type == "transfer" || type == "transfer_out" || type == "transfer_in"
+
+    val isSplit: Boolean
+        get() = splits.size >= 2 && !isTransferType()
 
     fun localizedCategory(lang: String, envelopes: List<EnvelopeConfig> = emptyList()): String {
         return DefaultCategoryResolver.resolveTransactionCategoryDisplay(

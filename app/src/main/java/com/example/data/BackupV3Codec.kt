@@ -11,6 +11,12 @@ import com.example.domain.RecurrenceDirection
 import com.example.domain.RecurrenceFrequency
 import com.example.domain.RecurrencePostingMode
 import com.example.domain.RecurringRuleItem
+import com.example.domain.SplitTransactionValidator
+import com.example.domain.SplitValidationResult
+import com.example.domain.TagItem
+import com.example.domain.TagNormalizer
+import com.example.domain.TransactionSplitItem
+import com.example.domain.TransactionTagLink
 import com.example.ui.DashboardState
 import com.example.ui.ParsedBackupPayload
 import com.masroufi.core.Money
@@ -74,10 +80,22 @@ object BackupV3Codec {
         exportedAtIso: String = PayCycleEngine.todayIso(),
         loans: List<LoanItem> = state.loans,
         loanRepayments: List<LoanRepaymentItem> = state.loanRepayments,
-        recurringRules: List<RecurringRuleItem> = state.recurringRules
+        recurringRules: List<RecurringRuleItem> = state.recurringRules,
+        tags: List<TagItem> = state.tags,
+        transactionSplits: List<TransactionSplitItem> = state.allTransactions.flatMap { tx ->
+            tx.splits.map { it.copy(transactionId = tx.id) }
+        },
+        transactionTags: List<TransactionTagLink> = state.allTransactions.flatMap { tx ->
+            tx.tags.map { tag -> TransactionTagLink(tx.id, tag.id, tx.userId) }
+        }
     ): String {
         val allFinItems = state.presets + state.goals + state.bills + state.debts + state.darets + state.seasonals
         val annualBills = fiscal?.annualBills.orEmpty()
+        val dedupedTags = linkedMapOf<String, TagItem>().apply {
+            tags.forEach { t -> put(t.id, t) }
+            state.allTransactions.forEach { tx -> tx.tags.forEach { t -> putIfAbsent(t.id, t) } }
+        }.values.toList()
+        val dedupedTagLinks = transactionTags.distinctBy { it.transactionId to it.tagId }
 
         val root = JSONObject().apply {
             put("backupVersion", BACKUP_VERSION_V3)
@@ -103,6 +121,9 @@ object BackupV3Codec {
                             put("loans", loans.size)
                             put("loanRepayments", loanRepayments.size)
                             put("recurringRules", recurringRules.size)
+                            put("tags", dedupedTags.size)
+                            put("transactionSplits", transactionSplits.size)
+                            put("transactionTags", dedupedTagLinks.size)
                         }
                     )
                 }
@@ -329,6 +350,48 @@ object BackupV3Codec {
             }
             put("recurringRules", recurringArr)
 
+            val tagsArr = JSONArray()
+            dedupedTags.forEach { tag ->
+                tagsArr.put(
+                    JSONObject().apply {
+                        put("id", tag.id)
+                        put("name", tag.name)
+                        put("normalizedName", tag.normalizedName)
+                        put("colorHex", TagNormalizer.sanitizeColorHex(tag.colorHex))
+                        put("createdAtEpochMs", tag.createdAtEpochMs)
+                        put("updatedAtEpochMs", tag.updatedAtEpochMs)
+                    }
+                )
+            }
+            put("tags", tagsArr)
+
+            val splitsArr = JSONArray()
+            transactionSplits.forEach { sp ->
+                splitsArr.put(
+                    JSONObject().apply {
+                        put("id", sp.id)
+                        put("transactionId", sp.transactionId)
+                        put("envelopeKey", sp.envelopeKey)
+                        put("category", sp.category)
+                        put("amountCentimes", sp.amount.centimes)
+                        put("note", sp.note)
+                        put("sortOrder", sp.sortOrder)
+                    }
+                )
+            }
+            put("transactionSplits", splitsArr)
+
+            val txTagsArr = JSONArray()
+            dedupedTagLinks.forEach { link ->
+                txTagsArr.put(
+                    JSONObject().apply {
+                        put("transactionId", link.transactionId)
+                        put("tagId", link.tagId)
+                    }
+                )
+            }
+            put("transactionTags", txTagsArr)
+
             if (fiscal != null) {
                 put(
                     "fiscal",
@@ -471,6 +534,12 @@ object BackupV3Codec {
         val repaymentsArr = obj.optJSONArray("loanRepayments") ?: JSONArray()
         val hasRecurringRulesSection = obj.has("recurringRules") && !obj.isNull("recurringRules")
         val recurringRulesArr = obj.optJSONArray("recurringRules") ?: JSONArray()
+        val hasTagsSection = obj.has("tags") && !obj.isNull("tags")
+        val tagsArr = obj.optJSONArray("tags") ?: JSONArray()
+        val hasSplitsSection = obj.has("transactionSplits") && !obj.isNull("transactionSplits")
+        val splitsArr = obj.optJSONArray("transactionSplits") ?: JSONArray()
+        val hasTxTagsSection = obj.has("transactionTags") && !obj.isNull("transactionTags")
+        val txTagsArr = obj.optJSONArray("transactionTags") ?: JSONArray()
         val fiscalObj = obj.optJSONObject("fiscal")
         val annualBillsArr = fiscalObj?.optJSONArray("annualBills")
 
@@ -494,11 +563,21 @@ object BackupV3Codec {
             if (countsObj.has("recurringRules")) {
                 verifyCount(countsObj, "recurringRules", recurringRulesArr.length())
             }
+            if (countsObj.has("tags")) {
+                verifyCount(countsObj, "tags", tagsArr.length())
+            }
+            if (countsObj.has("transactionSplits")) {
+                verifyCount(countsObj, "transactionSplits", splitsArr.length())
+            }
+            if (countsObj.has("transactionTags")) {
+                verifyCount(countsObj, "transactionTags", txTagsArr.length())
+            }
         }
 
         val totalDeclaredItems = accArr.length() + envArr.length() + itemsArr.length() +
             txArr.length() + creditsArr.length() + loansArr.length() + repaymentsArr.length() +
-            recurringRulesArr.length() + (annualBillsArr?.length() ?: 0)
+            recurringRulesArr.length() + tagsArr.length() + splitsArr.length() + txTagsArr.length() +
+            (annualBillsArr?.length() ?: 0)
         require(totalDeclaredItems <= MAX_BACKUP_ITEMS) {
             "Sauvegarde dépassant la limite de sécurité ($totalDeclaredItems éléments > $MAX_BACKUP_ITEMS max)."
         }
@@ -1010,6 +1089,112 @@ object BackupV3Codec {
             )
         }
 
+        // Phase 8A: Parse optional tags, transactionSplits, and transactionTags (backward-compatible)
+        val tagsByNorm = LinkedHashMap<String, TagItem>()
+        val tagIdRemap = LinkedHashMap<String, String>()
+        for (i in 0 until tagsArr.length()) {
+            val tagObj = tagsArr.optJSONObject(i) ?: throw IllegalArgumentException("Tag #$i invalide.")
+            val id = requireValidBackupId(tagObj.optString("id", ""), "tag.id")
+            val displayName = TagNormalizer.normalizeDisplayName(tagObj.optString("name", ""))
+            val normName = TagNormalizer.normalizeKey(displayName)
+            require(normName.isNotBlank()) { "Nom du tag '$id' invalide." }
+            val existing = tagsByNorm[normName]
+            if (existing != null) {
+                tagIdRemap[id] = existing.id
+            } else {
+                val colorHex = TagNormalizer.sanitizeColorHex(tagObj.optString("colorHex", "#10B981"))
+                val item = TagItem(
+                    id = id,
+                    userId = currentUserId,
+                    name = displayName,
+                    normalizedName = normName,
+                    colorHex = colorHex,
+                    createdAtEpochMs = readExactLongOrDefault(tagObj, "createdAtEpochMs", 0L),
+                    updatedAtEpochMs = readExactLongOrDefault(tagObj, "updatedAtEpochMs", 0L)
+                )
+                tagsByNorm[normName] = item
+                tagIdRemap[id] = id
+            }
+        }
+        val tagsList = tagsByNorm.values.toList()
+        val tagsById = tagsList.associateBy { it.id }
+
+        val splitsList = mutableListOf<TransactionSplitItem>()
+        for (i in 0 until splitsArr.length()) {
+            val spObj = splitsArr.optJSONObject(i) ?: throw IllegalArgumentException("Répartition #$i invalide.")
+            val id = requireValidBackupId(spObj.optString("id", ""), "transactionSplit.id")
+            val txId = requireValidBackupId(spObj.optString("transactionId", ""), "transactionSplit.transactionId")
+            val envKey = spObj.optString("envelopeKey", "autre").trim().ifBlank { "autre" }
+            require(envKey.length in 1..60) { "envelopeKey invalide pour la répartition '$id'." }
+            val cat = spObj.optString("category", envKey).trim().ifBlank { envKey }
+            require(cat.length in 1..120) { "Catégorie invalide pour la répartition '$id'." }
+            val amt = readExactCentimes(
+                spObj,
+                "amountCentimes",
+                Money.ONE_CENTIME.centimes,
+                Money.MAX_STORABLE.centimes,
+                "transactionSplit.amountCentimes"
+            )
+            val note = spObj.optString("note", "").trim()
+            require(note.length <= 160) { "Note trop longue pour la répartition '$id'." }
+            val sortOrder = readExactInt(spObj, "sortOrder", 0, 1000, "transactionSplit.sortOrder", defaultValue = i)
+            splitsList.add(
+                TransactionSplitItem(
+                    id = id,
+                    transactionId = txId,
+                    userId = currentUserId,
+                    envelopeKey = envKey,
+                    category = cat,
+                    amount = amt,
+                    note = note,
+                    sortOrder = sortOrder
+                )
+            )
+        }
+
+        // Validate split invariants against parent transactions (exact Long centimes sum == parent, no transfers)
+        val txsById = txsList.associateBy { it.id }
+        val splitsByTxId = splitsList.groupBy { it.transactionId }
+        for ((parentId, txSplits) in splitsByTxId) {
+            val parentTx = txsById[parentId]
+                ?: throw IllegalArgumentException("Répartition orpheline : transaction '$parentId' introuvable.")
+            val validation = SplitTransactionValidator.validate(
+                txType = parentTx.type,
+                parentAmount = parentTx.amount,
+                splits = txSplits
+            )
+            if (validation !is SplitValidationResult.Valid) {
+                throw IllegalArgumentException(
+                    "Répartition invalide dans la sauvegarde pour '$parentId' ($validation)."
+                )
+            }
+        }
+
+        val tagLinksList = mutableListOf<TransactionTagLink>()
+        val seenLinks = HashSet<Pair<String, String>>()
+        for (i in 0 until txTagsArr.length()) {
+            val linkObj = txTagsArr.optJSONObject(i) ?: throw IllegalArgumentException("Lien tag #$i invalide.")
+            val txId = requireValidBackupId(linkObj.optString("transactionId", ""), "transactionTag.transactionId")
+            val rawTagId = requireValidBackupId(linkObj.optString("tagId", ""), "transactionTag.tagId")
+            val resolvedTagId = tagIdRemap[rawTagId] ?: rawTagId
+            if (txId in txsById && resolvedTagId in tagsById && seenLinks.add(txId to resolvedTagId)) {
+                tagLinksList.add(
+                    TransactionTagLink(
+                        transactionId = txId,
+                        tagId = resolvedTagId,
+                        userId = currentUserId
+                    )
+                )
+            }
+        }
+
+        val tagIdsByTx = tagLinksList.groupBy({ it.transactionId }, { it.tagId })
+        val hydratedTxs = txsList.map { tx ->
+            val txSplits = splitsByTxId[tx.id].orEmpty().sortedBy { it.sortOrder }
+            val txTags = tagIdsByTx[tx.id].orEmpty().mapNotNull { tagsById[it] }.sortedBy { it.normalizedName }
+            if (txSplits.isEmpty() && txTags.isEmpty()) tx else tx.copy(splits = txSplits, tags = txTags)
+        }
+
         return ParsedBackupPayload(
             backupVersion = BACKUP_VERSION_V3,
             exportedAtIso = exportedAtIso,
@@ -1020,7 +1205,7 @@ object BackupV3Codec {
             accounts = accountsList,
             envelopes = envelopesList,
             financialItems = itemsList,
-            transactions = txsList,
+            transactions = hydratedTxs,
             learnedCategories = learnedMap,
             savedCredits = creditsList,
             hasSavedCreditsSection = obj.has("savedCredits"),
@@ -1030,7 +1215,13 @@ object BackupV3Codec {
             hasLoansSection = hasLoansSection,
             hasLoanRepaymentsSection = hasRepaymentsSection,
             recurringRules = recurringList,
-            hasRecurringRulesSection = hasRecurringRulesSection
+            hasRecurringRulesSection = hasRecurringRulesSection,
+            tags = tagsList,
+            transactionSplits = splitsList,
+            transactionTags = tagLinksList,
+            hasTagsSection = hasTagsSection,
+            hasTransactionSplitsSection = hasSplitsSection,
+            hasTransactionTagsSection = hasTxTagsSection
         )
     }
 

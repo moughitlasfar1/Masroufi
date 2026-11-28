@@ -217,6 +217,7 @@ sealed interface ActiveSheet {
     data class RecurringRuleEditor(val existingRule: com.example.domain.RecurringRuleItem? = null) : ActiveSheet
     data object FinancialInsightsDetail : ActiveSheet
     data object LanCompanion : ActiveSheet
+    data object TagManager : ActiveSheet
 }
 
 /**
@@ -1717,6 +1718,26 @@ fun MainFeatureScreen(
                                 viewModel.undoDeleteTransaction()
                             }
                         }
+                    },
+                    availableTags = state.tags,
+                    onCreateTag = { name, colorHex, cb ->
+                        viewModel.createOrGetTag(rawName = name, colorHex = colorHex, onResult = cb)
+                    },
+                    onSaveWithDetails = { id, type, amt, cat, envKey, accId, toAccId, desc, iso, splits, tags, clearForTransfer ->
+                        viewModel.saveTransaction(
+                            existingId = id,
+                            type = type,
+                            amount = amt,
+                            category = cat,
+                            envelopeKey = envKey,
+                            accountId = accId,
+                            toAccountId = toAccId,
+                            desc = desc,
+                            isoDate = iso,
+                            splits = splits,
+                            tags = tags,
+                            explicitlyClearSplitsForTransfer = clearForTransfer
+                        )
                     }
                 )
 
@@ -1813,6 +1834,9 @@ fun MainFeatureScreen(
                     },
                     onOpenLanCompanion = {
                         activeSheet = ActiveSheet.LanCompanion
+                    },
+                    onOpenTagManager = {
+                        activeSheet = ActiveSheet.TagManager
                     },
                     onSignOut = {
                         setLocalModeEnabled(context, false)
@@ -1948,6 +1972,22 @@ fun MainFeatureScreen(
                         scope.launch {
                             snackbarHostState.showSnackbar(copiedMsg)
                         }
+                    },
+                    onDismiss = { activeSheet = ActiveSheet.None }
+                )
+
+                ActiveSheet.TagManager -> com.example.ui.TagManagerBottomSheet(
+                    tags = state.tags,
+                    allTransactions = state.allTransactions,
+                    lang = state.profile.language,
+                    onCreateTag = { name, colorHex ->
+                        viewModel.createOrGetTag(rawName = name, colorHex = colorHex)
+                    },
+                    onRenameOrUpdateTag = { tagId, newName, newColorHex ->
+                        viewModel.renameOrUpdateTag(tagId = tagId, newName = newName, newColorHex = newColorHex)
+                    },
+                    onDeleteTag = { tagId ->
+                        viewModel.deleteTag(tagId = tagId)
                     },
                     onDismiss = { activeSheet = ActiveSheet.None }
                 )

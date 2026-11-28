@@ -369,17 +369,32 @@ object PayCycleEngine {
         val prevExpenses = allTransactions.filter { it.type == "expense" && isInWindow(it.isoDate, previousWindow) }
         val hundredBd = BigDecimal.valueOf(100L)
 
+        fun sumSpentForEnvelope(txs: List<TransactionItem>, targetKey: String): Money {
+            var totalCentimes = 0L
+            for (tx in txs) {
+                if (tx.isSplit) {
+                    for (split in tx.splits) {
+                        val splitKey = split.envelopeKey.ifBlank {
+                            tx.envelopeKey.ifBlank { resolveEnvelopeKey(tx.category, tx.desc, envelopes) }
+                        }
+                        if (splitKey == targetKey) {
+                            totalCentimes += split.amount.centimes
+                        }
+                    }
+                } else {
+                    val txKey = tx.envelopeKey.ifBlank { resolveEnvelopeKey(tx.category, tx.desc, envelopes) }
+                    if (txKey == targetKey) {
+                        totalCentimes += tx.amount.centimes
+                    }
+                }
+            }
+            return Money.fromCentimes(totalCentimes)
+        }
+
         return envelopes.map { env ->
             val key = env.key
-            val spentCurrent = curExpenses
-                .filter { (it.envelopeKey.ifBlank { resolveEnvelopeKey(it.category, it.desc, envelopes) }) == key }
-                .map { it.amount }
-                .sumMoney()
-
-            val spentPrev = prevExpenses
-                .filter { (it.envelopeKey.ifBlank { resolveEnvelopeKey(it.category, it.desc, envelopes) }) == key }
-                .map { it.amount }
-                .sumMoney()
+            val spentCurrent = sumSpentForEnvelope(curExpenses, key)
+            val spentPrev = sumSpentForEnvelope(prevExpenses, key)
 
             val baseAllocated = if (env.hasCap) {
                 val ratio = BigDecimal.valueOf(env.percentage).divide(hundredBd, 10, RoundingMode.HALF_UP)
@@ -584,13 +599,27 @@ object PayCycleEngine {
         val minWeeklyBaseline = Money.fromDh(20)
         val spikeThresholdFactor = BigDecimal("1.20")
 
+        fun sumEnvelopeCentimes(txs: List<TransactionItem>, targetKey: String): Money {
+            var total = 0L
+            for (tx in txs) {
+                if (tx.isSplit) {
+                    for (split in tx.splits) {
+                        val splitKey = split.envelopeKey.ifBlank {
+                            tx.envelopeKey.ifBlank { resolveEnvelopeKey(tx.category, tx.desc, envelopes) }
+                        }
+                        if (splitKey == targetKey) total += split.amount.centimes
+                    }
+                } else {
+                    val txKey = tx.envelopeKey.ifBlank { resolveEnvelopeKey(tx.category, tx.desc, envelopes) }
+                    if (txKey == targetKey) total += tx.amount.centimes
+                }
+            }
+            return Money.fromCentimes(total)
+        }
+
         for (env in envelopes) {
-            val recentWeekSum = last7Txs.filter {
-                (it.envelopeKey.ifBlank { resolveEnvelopeKey(it.category, it.desc, envelopes) }) == env.key
-            }.map { it.amount }.sumMoney()
-            val prior4WeeksSum = prior28Txs.filter {
-                (it.envelopeKey.ifBlank { resolveEnvelopeKey(it.category, it.desc, envelopes) }) == env.key
-            }.map { it.amount }.sumMoney()
+            val recentWeekSum = sumEnvelopeCentimes(last7Txs, env.key)
+            val prior4WeeksSum = sumEnvelopeCentimes(prior28Txs, env.key)
             val priorWeeklyAvg = prior4WeeksSum.divideBy(4L)
 
             if (priorWeeklyAvg >= minWeeklyBaseline && recentWeekSum > priorWeeklyAvg.multiplyRate(spikeThresholdFactor)) {

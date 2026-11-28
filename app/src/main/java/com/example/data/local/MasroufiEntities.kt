@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Fts4
 import androidx.room.FtsOptions
@@ -65,7 +66,9 @@ data class TransactionEntity(
     val updatedAtEpochMs: Long = 0L,
     val transferGroupId: String? = null,
     val loanId: String? = null,
-    val recurringOccurrenceKey: String? = null
+    val recurringOccurrenceKey: String? = null,
+    @ColumnInfo(defaultValue = "")
+    val tagsText: String = ""
 )
 
 @Entity(
@@ -247,8 +250,9 @@ data class RecurringRuleEntity(
 )
 
 /**
- * Room v5 external-content FTS4 virtual table indexing [TransactionEntity] text columns
- * with SQLite's `unicode61` tokenizer (handling French accents, Arabic, Darija, and English).
+ * Room v6 external-content FTS4 virtual table indexing [TransactionEntity] text columns
+ * including denormalized `tagsText` with SQLite's `unicode61` tokenizer
+ * (handling French accents, Arabic, Darija, and English).
  */
 @Fts4(
     contentEntity = TransactionEntity::class,
@@ -258,6 +262,69 @@ data class RecurringRuleEntity(
 data class TransactionFtsEntity(
     val desc: String,
     val category: String,
-    val envelopeKey: String
+    val envelopeKey: String,
+    val tagsText: String
 )
+
+/**
+ * Room v6 category split allocation belonging to a parent expense or income [TransactionEntity].
+ * Exact `Long` centimes; transfers strictly excluded.
+ */
+@Entity(
+    tableName = "transaction_splits",
+    indices = [
+        Index(value = ["userId"]),
+        Index(value = ["transactionId"]),
+        Index(value = ["envelopeKey"])
+    ]
+)
+data class TransactionSplitEntity(
+    @PrimaryKey val id: String,
+    val transactionId: String,
+    val userId: String,
+    val envelopeKey: String,
+    val category: String = "",
+    val amountCentimes: Long = 0L,
+    val note: String = "",
+    val sortOrder: Int = 0
+)
+
+/**
+ * Room v6 reusable custom tag entity (`unique(userId, normalizedName)`).
+ */
+@Entity(
+    tableName = "tags",
+    indices = [
+        Index(value = ["userId"]),
+        Index(value = ["userId", "normalizedName"], unique = true)
+    ]
+)
+data class TagEntity(
+    @PrimaryKey val id: String,
+    val userId: String,
+    val name: String,
+    val normalizedName: String,
+    val colorHex: String = "#10B981",
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+/**
+ * Room v6 many-to-many join table linking transactions and custom tags.
+ */
+@Entity(
+    tableName = "transaction_tags",
+    primaryKeys = ["transactionId", "tagId"],
+    indices = [
+        Index(value = ["userId"]),
+        Index(value = ["transactionId"]),
+        Index(value = ["tagId"])
+    ]
+)
+data class TransactionTagCrossRefEntity(
+    val transactionId: String,
+    val tagId: String,
+    val userId: String
+)
+
 

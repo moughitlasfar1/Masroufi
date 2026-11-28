@@ -417,6 +417,59 @@ class LocalRoomMasroufiDataSource(
         return requireOpenRepo()?.searchTransactions(criteria, userId) ?: emptyList()
     }
 
+    // --- Phase 8A: Split Transactions & Custom Tags ---
+
+    override fun observeTags(userId: String): Flow<List<com.example.domain.TagItem>> =
+        MasroufiDatabaseProvider.dbGeneration.flatMapLatest {
+            currentOpenRepoOrNull()?.observeTags(userId) ?: flowOf(emptyList())
+        }
+
+    override suspend fun getTags(userId: String): List<com.example.domain.TagItem> {
+        return requireOpenRepo()?.getTags(userId) ?: emptyList()
+    }
+
+    override suspend fun getSplitsForUser(userId: String): List<com.example.domain.TransactionSplitItem> {
+        return requireOpenRepo()?.getSplitsForUser(userId) ?: emptyList()
+    }
+
+    override suspend fun getTransactionTagsForUser(userId: String): List<com.example.domain.TransactionTagLink> {
+        return requireOpenRepo()?.getTransactionTagsForUser(userId) ?: emptyList()
+    }
+
+    override suspend fun upsertTag(tag: com.example.domain.TagItem, userId: String): com.example.domain.TagItem {
+        return requireOpenRepo()?.upsertTag(tag, userId) ?: tag
+    }
+
+    override suspend fun renameOrUpdateTag(
+        tagId: String,
+        newName: String,
+        newColorHex: String,
+        userId: String
+    ): com.example.domain.TagItem? {
+        return requireOpenRepo()?.renameOrUpdateTag(tagId, newName, newColorHex, userId)
+    }
+
+    override suspend fun deleteTag(tagId: String, userId: String) {
+        requireOpenRepo()?.deleteTag(tagId, userId)
+    }
+
+    override suspend fun upsertTransactionWithSplitsAndTags(
+        tx: TransactionItem,
+        splits: List<com.example.domain.TransactionSplitItem>,
+        tags: List<com.example.domain.TagItem>,
+        explicitlyClearSplitsForTransfer: Boolean,
+        userId: String
+    ): String {
+        val repo = requireOpenRepo() ?: return tx.id
+        return repo.upsertTransactionWithSplitsAndTags(
+            tx = tx,
+            splits = splits,
+            tags = tags,
+            explicitlyClearSplitsForTransfer = explicitlyClearSplitsForTransfer,
+            userId = userId
+        )
+    }
+
     override suspend fun restoreFullBackupAtomically(
         profile: UserProfile?,
         customPrefsItem: FinancialItem?,
@@ -437,7 +490,10 @@ class LocalRoomMasroufiDataSource(
         staleLoanIdsToDelete: List<String>,
         staleLoanRepaymentIdsToDelete: List<String>,
         recurringRules: List<com.example.domain.RecurringRuleItem>,
-        staleRecurringRuleIdsToDelete: List<String>
+        staleRecurringRuleIdsToDelete: List<String>,
+        transactionSplits: List<com.example.domain.TransactionSplitItem>,
+        tags: List<com.example.domain.TagItem>,
+        transactionTags: List<com.example.domain.TransactionTagLink>
     ) {
         requireOpenRepo()?.restoreFullBackupAtomically(
             profile,
@@ -459,7 +515,10 @@ class LocalRoomMasroufiDataSource(
             staleLoanIdsToDelete,
             staleLoanRepaymentIdsToDelete,
             recurringRules,
-            staleRecurringRuleIdsToDelete
+            staleRecurringRuleIdsToDelete,
+            transactionSplits,
+            tags,
+            transactionTags
         )
     }
 

@@ -20,7 +20,8 @@ data class TransactionSearchCriteria(
     val envelopeKey: String? = null,
     val type: String? = null, // null / "all" | "expense" | "income" | "transfer"
     val loanId: String? = null,
-    val loanLinkedOnly: Boolean = false
+    val loanLinkedOnly: Boolean = false,
+    val tagId: String? = null
 ) {
     val normalizedType: String?
         get() = type?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() && it != "all" }
@@ -33,6 +34,9 @@ data class TransactionSearchCriteria(
 
     val normalizedLoanId: String?
         get() = loanId?.trim()?.takeIf { it.isNotBlank() && it != "all" }
+
+    val normalizedTagId: String?
+        get() = tagId?.trim()?.takeIf { it.isNotBlank() && it != "all" }
 
     val normalizedStartIso: String?
         get() = startIsoDate?.trim()?.takeIf { PayCycleEngine.isValidIsoDate(it) }
@@ -47,7 +51,8 @@ data class TransactionSearchCriteria(
             maxAmountCentimes != null ||
             normalizedType != null ||
             normalizedLoanId != null ||
-            loanLinkedOnly
+            loanLinkedOnly ||
+            normalizedTagId != null
 
     val hasAnyCriteria: Boolean
         get() = query.isNotBlank() ||
@@ -64,12 +69,13 @@ data class TransactionSearchCriteria(
             if (normalizedEnvelopeKey != null) count++
             if (normalizedType != null) count++
             if (loanLinkedOnly || normalizedLoanId != null) count++
+            if (normalizedTagId != null) count++
             return count
         }
 }
 
 /**
- * Sanitizes arbitrary user search input (French accents, Arabic, Darija, English, numbers)
+ * Sanitizes arbitrary user search input (French accents, Arabic, Darija, English, numbers, `#tags`)
  * into a safe SQLite FTS4 `MATCH` expression that can never trigger SQLite FTS syntax errors
  * or operator injection.
  */
@@ -79,11 +85,11 @@ object FtsQuerySanitizer {
     private val NON_TOKEN_REGEX = Regex("[^\\p{L}\\p{Nd}]+")
 
     /**
-     * Converts raw text into a whitespace-separated FTS4 prefix query (`tok1* tok2*`).
-     * Returns `null` when no searchable Unicode letters or digits remain.
+     * Converts raw text (including `#tag` lookups) into a whitespace-separated FTS4 prefix query
+     * (`tok1* tok2*`). Returns `null` when no searchable Unicode letters or digits remain.
      */
     fun buildFtsMatchExpression(rawQuery: String): String? {
-        val trimmed = rawQuery.trim()
+        val trimmed = rawQuery.trim().replace("#", " ")
         if (trimmed.isEmpty()) return null
         val tokens = NON_TOKEN_REGEX.split(trimmed)
             .asSequence()
@@ -229,6 +235,20 @@ object FinancialInsightsEngine {
             }
         }
 
+        fun resolveSplitEnv(envelopeKey: String, tx: TransactionItem): String {
+            return envelopeKey.trim().ifBlank { resolveEnv(tx) }
+        }
+
+        fun categoryAllocations(tx: TransactionItem): List<Pair<String, Long>> {
+            return if (tx.isSplit) {
+                tx.splits.map { split ->
+                    resolveSplitEnv(split.envelopeKey, tx) to split.amount.centimes
+                }
+            } else {
+                listOf(resolveEnv(tx) to tx.amount.centimes)
+            }
+        }
+
         val currentExpenses = pureExpenses.filter { PayCycleEngine.isInWindow(it.isoDate, currentWindow) }
         val previousExpenses = pureExpenses.filter { PayCycleEngine.isInWindow(it.isoDate, previousWindow) }
 
@@ -236,16 +256,18 @@ object FinancialInsightsEngine {
         val currentByCategory = LinkedHashMap<String, Long>()
         for (tx in currentExpenses) {
             currentTotalCentimes += tx.amount.centimes
-            val key = resolveEnv(tx)
-            currentByCategory[key] = (currentByCategory[key] ?: 0L) + tx.amount.centimes
+            for ((key, splitCentimes) in categoryAllocations(tx)) {
+                currentByCategory[key] = (currentByCategory[key] ?: 0L) + splitCentimes
+            }
         }
 
         var previousTotalCentimes = 0L
         val previousByCategory = LinkedHashMap<String, Long>()
         for (tx in previousExpenses) {
             previousTotalCentimes += tx.amount.centimes
-            val key = resolveEnv(tx)
-            previousByCategory[key] = (previousByCategory[key] ?: 0L) + tx.amount.centimes
+            for ((key, splitCentimes) in categoryAllocations(tx)) {
+                previousByCategory[key] = (previousByCategory[key] ?: 0L) + splitCentimes
+            }
         }
 
         val totalDeltaCentimes = currentTotalCentimes - previousTotalCentimes
@@ -295,32 +317,41 @@ object FinancialInsightsEngine {
             }
         }
 
-        // Large single-transaction outlier vs category historical average (pure integer centimes)
-        val historicalByCategory = pureExpenses.groupBy { resolveEnv(it) }
+        // Large single-transaction outlier vs category historical average (pure integer centimes, split-aware)
+        val historicalAllocationsByCategory = LinkedHashMap<String, MutableList<Pair<String, Long>>>()
+        for (tx in pureExpenses) {
+            for ((key, centimes) in categoryAllocations(tx)) {
+                historicalAllocationsByCategory.getOrPut(key) { mutableListOf() }.add(tx.id to centimes)
+            }
+        }
         for (tx in currentExpenses.sortedByDescending { it.amount.centimes }) {
-            if (tx.amount.centimes < LARGE_TX_MIN_CENTIMES) continue
             if (!tx.recurringOccurrenceKey.isNullOrBlank()) continue
-            val key = resolveEnv(tx)
-            val others = historicalByCategory[key].orEmpty().filter { it.id != tx.id }
-            if (others.size < LARGE_TX_MIN_HISTORY_COUNT) continue
-            var sumOther = 0L
-            for (o in others) sumOther += o.amount.centimes
-            val avgOther = sumOther / others.size.toLong()
-            if (avgOther > 0L && tx.amount.centimes >= avgOther * 2L) {
-                val pctAbove = (((tx.amount.centimes - avgOther) * 100L) / avgOther).toInt()
-                anomalies.add(
-                    SpendingAnomalyItem(
-                        id = "outlier_${tx.id}",
-                        envelopeKey = key,
-                        kind = InsightAnomalyKind.LARGE_TRANSACTION,
-                        currentAmount = tx.amount,
-                        baselineAmount = Money.fromCentimes(avgOther),
-                        percentAboveBaseline = pctAbove,
-                        transactionId = tx.id,
-                        transactionDesc = tx.desc.ifBlank { tx.category },
-                        isoDate = tx.isoDate
+            val allocs = categoryAllocations(tx)
+            for ((idx, alloc) in allocs.withIndex()) {
+                val (key, allocCentimes) = alloc
+                if (allocCentimes < LARGE_TX_MIN_CENTIMES) continue
+                val others = historicalAllocationsByCategory[key].orEmpty().filter { it.first != tx.id }
+                if (others.size < LARGE_TX_MIN_HISTORY_COUNT) continue
+                var sumOther = 0L
+                for (o in others) sumOther += o.second
+                val avgOther = sumOther / others.size.toLong()
+                if (avgOther > 0L && allocCentimes >= avgOther * 2L) {
+                    val pctAbove = (((allocCentimes - avgOther) * 100L) / avgOther).toInt()
+                    val anomalyId = if (tx.isSplit) "outlier_${tx.id}_$idx" else "outlier_${tx.id}"
+                    anomalies.add(
+                        SpendingAnomalyItem(
+                            id = anomalyId,
+                            envelopeKey = key,
+                            kind = InsightAnomalyKind.LARGE_TRANSACTION,
+                            currentAmount = Money.fromCentimes(allocCentimes),
+                            baselineAmount = Money.fromCentimes(avgOther),
+                            percentAboveBaseline = pctAbove,
+                            transactionId = tx.id,
+                            transactionDesc = tx.desc.ifBlank { tx.category },
+                            isoDate = tx.isoDate
+                        )
                     )
-                )
+                }
             }
         }
 

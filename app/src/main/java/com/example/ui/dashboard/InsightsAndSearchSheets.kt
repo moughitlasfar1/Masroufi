@@ -1013,8 +1013,10 @@ fun AdvancedTransactionFilterSheet(
     }
     var selectedAccountId by remember { mutableStateOf(initial.selectedAccountId) }
     var selectedCategoryKey by remember { mutableStateOf(initial.selectedCategoryKey) }
+    var selectedTagId by remember { mutableStateOf(initial.selectedTagId) }
     var loanLinkedOnly by remember { mutableStateOf(initial.loanLinkedOnly) }
     var selectedLoanId by remember { mutableStateOf(initial.selectedLoanId) }
+    val splitTagUi = remember(lang) { com.example.ui.splitAndTagStringsFor(lang) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss
@@ -1239,6 +1241,36 @@ fun AdvancedTransactionFilterSheet(
                 }
             }
 
+            if (state.tags.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = splitTagUi.tagFilterLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedTagId == null,
+                            onClick = { selectedTagId = null },
+                            label = { Text(splitTagUi.tagFilterAll) }
+                        )
+                        state.tags.forEach { tag ->
+                            FilterChip(
+                                selected = selectedTagId == tag.id,
+                                onClick = { selectedTagId = tag.id },
+                                label = { Text("#${tag.name}") },
+                                modifier = Modifier.testTag("filter_tag_${tag.normalizedName}")
+                            )
+                        }
+                    }
+                }
+            }
+
             // Loan link filter
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1326,6 +1358,7 @@ fun AdvancedTransactionFilterSheet(
                                 maxAmount = parsedMax,
                                 selectedAccountId = selectedAccountId,
                                 selectedCategoryKey = selectedCategoryKey,
+                                selectedTagId = selectedTagId,
                                 loanLinkedOnly = loanLinkedOnly,
                                 selectedLoanId = selectedLoanId
                             )

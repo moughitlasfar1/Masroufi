@@ -410,5 +410,125 @@ object MasroufiDatabaseMigrations {
             db.execSQL("INSERT INTO `transactions_fts`(`transactions_fts`) VALUES('rebuild')")
         }
     }
+
+    /**
+     * Lossless Room v5 -> v6 migration:
+     * 1. Adds `tagsText TEXT NOT NULL DEFAULT ''` to `transactions`.
+     * 2. Creates `transaction_splits`, `tags` (with unique `(userId, normalizedName)`), and
+     *    `transaction_tags` tables with all indices.
+     * 3. Explicitly drops all 4 v5 FTS4 content-sync triggers and `transactions_fts`, then
+     *    recreates `transactions_fts` (`tokenize=unicode61`) and all 4 Room content-sync
+     *    triggers including `tagsText`, followed by `INSERT INTO transactions_fts(transactions_fts) VALUES('rebuild')`.
+     */
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // 1. Add denormalized tagsText column to transactions
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `tagsText` TEXT NOT NULL DEFAULT ''")
+
+            // 2. Create transaction_splits table + indices
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `transaction_splits` (
+                    `id` TEXT NOT NULL,
+                    `transactionId` TEXT NOT NULL,
+                    `userId` TEXT NOT NULL,
+                    `envelopeKey` TEXT NOT NULL,
+                    `category` TEXT NOT NULL,
+                    `amountCentimes` INTEGER NOT NULL,
+                    `note` TEXT NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_splits_userId` ON `transaction_splits` (`userId`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_splits_transactionId` ON `transaction_splits` (`transactionId`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_splits_envelopeKey` ON `transaction_splits` (`envelopeKey`)"
+            )
+
+            // 3. Create tags table + indices (including unique userId + normalizedName)
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `tags` (
+                    `id` TEXT NOT NULL,
+                    `userId` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `normalizedName` TEXT NOT NULL,
+                    `colorHex` TEXT NOT NULL,
+                    `createdAtEpochMs` INTEGER NOT NULL,
+                    `updatedAtEpochMs` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_tags_userId` ON `tags` (`userId`)")
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_userId_normalizedName` ON `tags` (`userId`, `normalizedName`)"
+            )
+
+            // 4. Create transaction_tags join table + indices
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `transaction_tags` (
+                    `transactionId` TEXT NOT NULL,
+                    `tagId` TEXT NOT NULL,
+                    `userId` TEXT NOT NULL,
+                    PRIMARY KEY(`transactionId`, `tagId`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_tags_userId` ON `transaction_tags` (`userId`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_tags_transactionId` ON `transaction_tags` (`transactionId`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_transaction_tags_tagId` ON `transaction_tags` (`tagId`)"
+            )
+
+            // 5. Explicitly drop all 4 v5 FTS4 triggers and recreate transactions_fts with tagsText
+            db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_transactions_fts_BEFORE_UPDATE`")
+            db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_transactions_fts_BEFORE_DELETE`")
+            db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_transactions_fts_AFTER_UPDATE`")
+            db.execSQL("DROP TRIGGER IF EXISTS `room_fts_content_sync_transactions_fts_AFTER_INSERT`")
+            db.execSQL("DROP TABLE IF EXISTS `transactions_fts`")
+
+            db.execSQL(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS `transactions_fts` USING FTS4(" +
+                    "`desc` TEXT NOT NULL, `category` TEXT NOT NULL, `envelopeKey` TEXT NOT NULL, " +
+                    "`tagsText` TEXT NOT NULL, tokenize=unicode61, content=`transactions`)"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_transactions_fts_BEFORE_UPDATE " +
+                    "BEFORE UPDATE ON `transactions` BEGIN " +
+                    "DELETE FROM `transactions_fts` WHERE `docid`=OLD.`rowid`; END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_transactions_fts_BEFORE_DELETE " +
+                    "BEFORE DELETE ON `transactions` BEGIN " +
+                    "DELETE FROM `transactions_fts` WHERE `docid`=OLD.`rowid`; END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_transactions_fts_AFTER_UPDATE " +
+                    "AFTER UPDATE ON `transactions` BEGIN " +
+                    "INSERT INTO `transactions_fts`(`docid`, `desc`, `category`, `envelopeKey`, `tagsText`) " +
+                    "VALUES (NEW.`rowid`, NEW.`desc`, NEW.`category`, NEW.`envelopeKey`, NEW.`tagsText`); END"
+            )
+            db.execSQL(
+                "CREATE TRIGGER IF NOT EXISTS room_fts_content_sync_transactions_fts_AFTER_INSERT " +
+                    "AFTER INSERT ON `transactions` BEGIN " +
+                    "INSERT INTO `transactions_fts`(`docid`, `desc`, `category`, `envelopeKey`, `tagsText`) " +
+                    "VALUES (NEW.`rowid`, NEW.`desc`, NEW.`category`, NEW.`envelopeKey`, NEW.`tagsText`); END"
+            )
+            db.execSQL("INSERT INTO `transactions_fts`(`transactions_fts`) VALUES('rebuild')")
+        }
+    }
 }
+
 

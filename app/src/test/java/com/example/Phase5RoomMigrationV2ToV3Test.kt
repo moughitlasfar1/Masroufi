@@ -191,7 +191,8 @@ class Phase5RoomMigrationV2ToV3Test {
                 MasroufiDatabase.MIGRATION_1_2,
                 MasroufiDatabase.MIGRATION_2_3,
                 MasroufiDatabase.MIGRATION_3_4,
-                MasroufiDatabase.MIGRATION_4_5
+                MasroufiDatabase.MIGRATION_4_5,
+                MasroufiDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -306,7 +307,8 @@ class Phase5RoomMigrationV2ToV3Test {
                 MasroufiDatabase.MIGRATION_1_2,
                 MasroufiDatabase.MIGRATION_2_3,
                 MasroufiDatabase.MIGRATION_3_4,
-                MasroufiDatabase.MIGRATION_4_5
+                MasroufiDatabase.MIGRATION_4_5,
+                MasroufiDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()

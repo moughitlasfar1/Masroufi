@@ -37,7 +37,13 @@ import com.example.domain.RecurringPostResult
 import com.example.domain.RecurringRuleItem
 import com.example.domain.SmartInsight
 import com.example.domain.SmartReminder
+import com.example.domain.SplitTransactionValidator
+import com.example.domain.SplitValidationResult
+import com.example.domain.TagItem
+import com.example.domain.TagNormalizer
 import com.example.domain.TransactionSearchCriteria
+import com.example.domain.TransactionSplitItem
+import com.example.domain.TransactionTagLink
 import com.example.security.AppSecurityManager
 import com.example.security.BackupEnvelopeInfo
 import com.example.security.PortableBackupCrypto
@@ -75,7 +81,8 @@ data class FilterState(
     val startIsoDate: String? = null,
     val endIsoDate: String? = null,
     val loanLinkedOnly: Boolean = false,
-    val selectedLoanId: String? = null
+    val selectedLoanId: String? = null,
+    val selectedTagId: String? = null
 ) {
     fun toSearchCriteria(): TransactionSearchCriteria = TransactionSearchCriteria(
         query = searchQuery,
@@ -87,7 +94,8 @@ data class FilterState(
         envelopeKey = selectedCategoryKey.takeIf { it != "all" },
         type = selectedType.takeIf { it != "all" },
         loanId = selectedLoanId?.takeIf { it.isNotBlank() && it != "all" },
-        loanLinkedOnly = loanLinkedOnly
+        loanLinkedOnly = loanLinkedOnly,
+        tagId = selectedTagId?.takeIf { it.isNotBlank() && it != "all" }
     )
 
     val hasAnyActiveFilter: Boolean
@@ -122,7 +130,13 @@ data class ParsedBackupPayload(
     val hasLoansSection: Boolean = false,
     val hasLoanRepaymentsSection: Boolean = false,
     val recurringRules: List<RecurringRuleItem> = emptyList(),
-    val hasRecurringRulesSection: Boolean = false
+    val hasRecurringRulesSection: Boolean = false,
+    val tags: List<TagItem> = emptyList(),
+    val transactionSplits: List<TransactionSplitItem> = emptyList(),
+    val transactionTags: List<TransactionTagLink> = emptyList(),
+    val hasTagsSection: Boolean = false,
+    val hasTransactionSplitsSection: Boolean = false,
+    val hasTransactionTagsSection: Boolean = false
 )
 
 data class BackupImportPreview(
@@ -141,7 +155,9 @@ data class BackupImportPreview(
     val encryptionVersion: Int = 0,
     val appVersion: String = "",
     val loansCount: Int = 0,
-    val recurringRulesCount: Int = 0
+    val recurringRulesCount: Int = 0,
+    val tagsCount: Int = 0,
+    val transactionSplitsCount: Int = 0
 )
 
 sealed class BackupRestoreResult {
@@ -207,7 +223,14 @@ object BackupSerializer {
         exportedAtIso: String = PayCycleEngine.todayIso(),
         loans: List<LoanItem> = state.loans,
         loanRepayments: List<LoanRepaymentItem> = state.loanRepayments,
-        recurringRules: List<RecurringRuleItem> = state.recurringRules
+        recurringRules: List<RecurringRuleItem> = state.recurringRules,
+        tags: List<TagItem> = state.tags,
+        transactionSplits: List<TransactionSplitItem> = state.allTransactions.flatMap { tx ->
+            tx.splits.map { it.copy(transactionId = tx.id) }
+        },
+        transactionTags: List<TransactionTagLink> = state.allTransactions.flatMap { tx ->
+            tx.tags.map { tag -> TransactionTagLink(tx.id, tag.id, tx.userId) }
+        }
     ): String {
         return BackupV3Codec.encodeV3Backup(
             state = state,
@@ -218,7 +241,10 @@ object BackupSerializer {
             exportedAtIso = exportedAtIso,
             loans = loans,
             loanRepayments = loanRepayments,
-            recurringRules = recurringRules
+            recurringRules = recurringRules,
+            tags = tags,
+            transactionSplits = transactionSplits,
+            transactionTags = transactionTags
         )
     }
 
@@ -725,7 +751,10 @@ object BackupSerializer {
             parsed.savedCredits.size +
             parsed.loans.size +
             parsed.loanRepayments.size +
-            parsed.recurringRules.size
+            parsed.recurringRules.size +
+            parsed.tags.size +
+            parsed.transactionSplits.size +
+            parsed.transactionTags.size
         val chunks = ceil(totalOps.coerceAtLeast(1) / 400.0).toInt().coerceAtLeast(1)
         return BackupImportPreview(
             isEncrypted = isEnc,
@@ -743,7 +772,9 @@ object BackupSerializer {
             encryptionVersion = encVersion,
             appVersion = parsed.appVersion,
             loansCount = parsed.loans.size,
-            recurringRulesCount = parsed.recurringRules.size
+            recurringRulesCount = parsed.recurringRules.size,
+            tagsCount = parsed.tags.size,
+            transactionSplitsCount = parsed.transactionSplits.size
         )
     }
 
@@ -892,6 +923,7 @@ data class DashboardState(
     val hideAmounts: Boolean = false,
     val filterState: FilterState = FilterState(),
     val whatIfState: WhatIfSimulatorState = WhatIfSimulatorState(),
+    val tags: List<TagItem> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -1066,6 +1098,11 @@ class MasroufiViewModel(
         emit(emptyList())
     }
 
+    private val tagsFlow = repository.observeTags(currentUserId).catch {
+        if (com.example.BuildConfig.DEBUG) Log.w("MasroufiVM", "Error observing tags")
+        emit(emptyList())
+    }
+
     /**
      * Single reactive source of truth for Account Balances & Unified Net Worth
      * (`totalLiquidAssets + totalReceivables - totalLiabilities`), using exact `Long` centimes.
@@ -1177,7 +1214,9 @@ class MasroufiViewModel(
     val uiState: StateFlow<DashboardState> = combine(
         combine(profileFlow, _optimisticProfile, transactionsFlow) { p, optP, t -> Triple(optP ?: p, t, Unit) },
         combine(accountsFlow, envelopesFlow, itemsFlow) { a, e, i -> Triple(a, e, i) },
-        combine(loansFlow, loanRepaymentsFlow, recurringRulesFlow) { l, r, rr -> Triple(l, r, rr) },
+        combine(loansFlow, loanRepaymentsFlow, recurringRulesFlow, tagsFlow) { l, r, rr, tags ->
+            listOf(l, r, rr, tags)
+        },
         combine(
             combine(_selectedCycleKey, _filterState, _whatIfState) { c, f, w -> Triple(c, f, w) },
             combine(_optimisticCustomPrefs, _errorMessage, _hideAmounts) { cp, err, hide -> Triple(cp, err, hide) },
@@ -1190,7 +1229,15 @@ class MasroufiViewModel(
         ) { (c, f, w), (cp, err, hide), (pendingCount, dismissedSubs, verifiedDates), (horizon, ftsList, insightsSnap) ->
             listOf(c, f, w, cp, err, hide, pendingCount > 0, dismissedSubs, verifiedDates, horizon, ftsList, insightsSnap)
         }
-    ) { (profileOpt, txs, _), (accs, envs, finItems), (loans, loanRepayments, recurringRules), extraList ->
+    ) { (profileOpt, txs, _), (accs, envs, finItems), phaseLists, extraList ->
+        @Suppress("UNCHECKED_CAST")
+        val loans = phaseLists[0] as List<LoanItem>
+        @Suppress("UNCHECKED_CAST")
+        val loanRepayments = phaseLists[1] as List<LoanRepaymentItem>
+        @Suppress("UNCHECKED_CAST")
+        val recurringRules = phaseLists[2] as List<RecurringRuleItem>
+        @Suppress("UNCHECKED_CAST")
+        val userTags = phaseLists[3] as List<TagItem>
         val selCycle = extraList[0] as? String
         val filter = extraList[1] as FilterState
         val whatIf = extraList[2] as WhatIfSimulatorState
@@ -1267,12 +1314,26 @@ class MasroufiViewModel(
         val futureCycleExpenses = cycleTxs.filter { it.type == "expense" && it.isoDate > todayIso }.map { it.amount }.sumMoney()
 
         val cycleExpenses = pastOrTodayCycleTxs.filter { it.type == "expense" }.map { it.amount }.sumMoney()
-        val cycleSavings = pastOrTodayCycleTxs.filter {
-            it.type == "expense" && (
-                it.envelopeKey.equals("epargne", ignoreCase = true) ||
-                    DefaultCategoryResolver.canonicalDefaultId(it.category) == "epargne"
-                )
-        }.map { it.amount }.sumMoney()
+        val cycleSavings = run {
+            var savingsCentimes = 0L
+            for (tx in pastOrTodayCycleTxs) {
+                if (tx.type != "expense") continue
+                if (tx.isSplit) {
+                    for (sp in tx.splits) {
+                        if (sp.envelopeKey.equals("epargne", ignoreCase = true) ||
+                            DefaultCategoryResolver.canonicalDefaultId(sp.category) == "epargne"
+                        ) {
+                            savingsCentimes += sp.amount.centimes
+                        }
+                    }
+                } else if (tx.envelopeKey.equals("epargne", ignoreCase = true) ||
+                    DefaultCategoryResolver.canonicalDefaultId(tx.category) == "epargne"
+                ) {
+                    savingsCentimes += tx.amount.centimes
+                }
+            }
+            Money.fromCentimes(savingsCentimes)
+        }
         val cycleIncomes = pastOrTodayCycleTxs.filter { it.type == "income" }.map { it.amount }.sumMoney()
         val prevCycleExpenses = txs.filter {
             it.type == "expense" && PayCycleEngine.isInWindow(it.isoDate, prevWindow) && it.isoDate <= todayIso
@@ -1386,17 +1447,23 @@ class MasroufiViewModel(
 
         fun matchesFilter(tx: TransactionItem): Boolean {
             val q = filter.searchQuery.trim().lowercase()
+            val qNoHash = q.trimStart('#').trim()
             val locCat = tx.localizedCategory(profile.language, sortedEnvelopes).lowercase()
             val matchesQuery = q.isEmpty() ||
                 tx.desc.lowercase().contains(q) ||
                 tx.category.lowercase().contains(q) ||
                 locCat.contains(q) ||
                 tx.amount.formatDhRounded(useGrouping = false).contains(q) ||
-                tx.amount.toCanonicalDecimalString().contains(q)
+                tx.amount.toCanonicalDecimalString().contains(q) ||
+                (qNoHash.isNotEmpty() && tx.tags.any {
+                    it.normalizedName.contains(qNoHash) || it.name.lowercase().contains(qNoHash)
+                })
             val resolvedKey = tx.envelopeKey.ifBlank {
                 PayCycleEngine.resolveEnvelopeKey(tx.category, tx.desc, sortedEnvelopes)
             }
-            val matchesCat = filter.selectedCategoryKey == "all" || resolvedKey == filter.selectedCategoryKey
+            val matchesCat = filter.selectedCategoryKey == "all" ||
+                resolvedKey == filter.selectedCategoryKey ||
+                tx.splits.any { it.envelopeKey == filter.selectedCategoryKey }
             val matchesAcc = filter.selectedAccountId == "all" ||
                 tx.accountId == filter.selectedAccountId ||
                 tx.toAccountId == filter.selectedAccountId
@@ -1412,9 +1479,11 @@ class MasroufiViewModel(
             val matchesLoanOnly = !filter.loanLinkedOnly || !tx.loanId.isNullOrBlank()
             val matchesLoanId = filter.selectedLoanId.isNullOrBlank() || filter.selectedLoanId == "all" ||
                 tx.loanId == filter.selectedLoanId
+            val matchesTagId = filter.selectedTagId.isNullOrBlank() || filter.selectedTagId == "all" ||
+                tx.tags.any { it.id == filter.selectedTagId }
             return matchesQuery && matchesCat && matchesAcc && matchesType &&
                 matchesMin && matchesMax && matchesStart && matchesEnd &&
-                matchesLoanOnly && matchesLoanId
+                matchesLoanOnly && matchesLoanId && matchesTagId
         }
 
         val useFtsSqlResults = filter.hasAnyActiveFilter && ftsMatchedList != null
@@ -1518,6 +1587,7 @@ class MasroufiViewModel(
             hideAmounts = hideAmounts,
             filterState = filter,
             whatIfState = whatIf,
+            tags = userTags,
             errorMessage = errMsg
         )
     }.stateIn(
@@ -1821,7 +1891,10 @@ class MasroufiViewModel(
         accountId: String,
         toAccountId: String = "",
         desc: String,
-        isoDate: String
+        isoDate: String,
+        splits: List<TransactionSplitItem> = emptyList(),
+        tags: List<TagItem> = emptyList(),
+        explicitlyClearSplitsForTransfer: Boolean = false
     ) {
         if (!amount.isPositive) return
         val validatedDate = try {
@@ -1831,11 +1904,39 @@ class MasroufiViewModel(
             return
         }
         val existing = uiState.value.allTransactions.find { it.id == existingId }
-        val resolvedEnvKey = envelopeKey.ifBlank {
+        val validation = SplitTransactionValidator.validate(
+            txType = type,
+            parentAmount = amount,
+            splits = splits,
+            existingHadSplits = existing?.splits?.isNotEmpty() == true,
+            explicitlyClearSplitsForTransfer = explicitlyClearSplitsForTransfer
+        )
+        if (validation !is SplitValidationResult.Valid) {
+            _errorMessage.value = when (validation) {
+                SplitValidationResult.TransfersNotAllowed ->
+                    "Les transferts entre comptes ne peuvent pas être ventilés."
+                SplitValidationResult.CannotConvertSplitToTransferWithoutClearing ->
+                    "Confirmez la suppression des ventilations avant de convertir en transfert."
+                SplitValidationResult.MinimumTwoSplitsRequired ->
+                    "Une transaction ventilée nécessite au moins 2 catégories."
+                SplitValidationResult.NonPositiveSplitAmount ->
+                    "Chaque montant de ventilation doit être supérieur à 0."
+                is SplitValidationResult.SumMismatch ->
+                    "La somme des ventilations doit correspondre exactement au montant total."
+                SplitValidationResult.Valid -> null
+            }
+            return
+        }
+        val effectiveEnvelopeKey = if (splits.size >= 2) {
+            splits.first().envelopeKey.ifBlank { envelopeKey }
+        } else {
+            envelopeKey
+        }
+        val resolvedEnvKey = effectiveEnvelopeKey.ifBlank {
             PayCycleEngine.resolveEnvelopeKey(category, desc, uiState.value.envelopes.map { it.config })
         }
         var learnedNewCategory = false
-        if (type == "expense" && desc.isNotBlank() && resolvedEnvKey.isNotBlank()) {
+        if (type == "expense" && splits.isEmpty() && desc.isNotBlank() && resolvedEnvKey.isNotBlank()) {
             PayCycleEngine.learnCategoryForDescription(desc, resolvedEnvKey)
             learnedNewCategory = true
         }
@@ -1859,7 +1960,9 @@ class MasroufiViewModel(
             desc = desc.ifBlank { category.ifBlank { "Opération" } },
             isoDate = validatedDate,
             hourOfDay = resolvedHour,
-            createdAtEpochMs = existing?.createdAtEpochMs ?: 0L
+            createdAtEpochMs = existing?.createdAtEpochMs ?: 0L,
+            splits = splits,
+            tags = tags
         )
         if (_verifiedActiveDates.value != null) {
             recordActiveOrConfirmedDate(validatedDate)
@@ -1869,7 +1972,7 @@ class MasroufiViewModel(
             val cleanTo = toAccountId.trim()
             if (cleanTo.isNotBlank() && cleanTo != cleanFrom) {
                 safeLaunch("executeInternalTransfer") {
-                    repository.executeInternalTransfer(
+                    val res = repository.executeInternalTransfer(
                         fromAccountId = cleanFrom,
                         toAccountId = cleanTo,
                         amount = amount,
@@ -1877,12 +1980,90 @@ class MasroufiViewModel(
                         desc = desc.ifBlank { "Transfert entre comptes" },
                         userId = currentUserId
                     )
+                    if (res is InternalTransferResult.Success && tags.isNotEmpty()) {
+                        repository.upsertTransactionWithSplitsAndTags(
+                            tx = res.outgoingTx,
+                            splits = emptyList(),
+                            tags = tags,
+                            userId = currentUserId
+                        )
+                        repository.upsertTransactionWithSplitsAndTags(
+                            tx = res.incomingTx,
+                            splits = emptyList(),
+                            tags = tags,
+                            userId = currentUserId
+                        )
+                    }
                 }
                 return
             }
         }
         safeLaunch("saveTransaction") {
-            repository.upsertTransaction(newTx.copy(id = existingId))
+            repository.upsertTransactionWithSplitsAndTags(
+                tx = newTx.copy(id = existingId),
+                splits = splits,
+                tags = tags,
+                explicitlyClearSplitsForTransfer = explicitlyClearSplitsForTransfer,
+                userId = currentUserId
+            )
+        }
+    }
+
+    fun createOrGetTag(
+        rawName: String,
+        colorHex: String = TagNormalizer.TAG_COLOR_PALETTE.first(),
+        onResult: (Result<TagItem>) -> Unit = {}
+    ) {
+        val cleanName = TagNormalizer.normalizeDisplayName(rawName)
+        val normKey = TagNormalizer.normalizeKey(cleanName)
+        if (normKey.isBlank()) {
+            onResult(Result.failure(IllegalArgumentException("Nom de tag invalide.")))
+            return
+        }
+        safeLaunch("createOrGetTag") {
+            val res = runCatching {
+                repository.upsertTag(
+                    tag = TagItem(
+                        id = "",
+                        userId = currentUserId,
+                        name = cleanName,
+                        normalizedName = normKey,
+                        colorHex = TagNormalizer.sanitizeColorHex(colorHex)
+                    ),
+                    userId = currentUserId
+                )
+            }
+            onResult(res)
+        }
+    }
+
+    fun renameOrUpdateTag(
+        tagId: String,
+        newName: String,
+        newColorHex: String,
+        onResult: (Result<TagItem?>) -> Unit = {}
+    ) {
+        safeLaunch("renameOrUpdateTag") {
+            val res = runCatching {
+                repository.renameOrUpdateTag(
+                    tagId = tagId,
+                    newName = newName,
+                    newColorHex = newColorHex,
+                    userId = currentUserId
+                )
+            }
+            onResult(res)
+        }
+    }
+
+    fun deleteTag(tagId: String, onDone: () -> Unit = {}) {
+        if (tagId.isBlank()) return
+        if (_filterState.value.selectedTagId == tagId) {
+            _filterState.value = _filterState.value.copy(selectedTagId = null)
+        }
+        safeLaunch("deleteTag") {
+            repository.deleteTag(tagId, currentUserId)
+            onDone()
         }
     }
 
@@ -1995,16 +2176,25 @@ class MasroufiViewModel(
         val nowHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
         val dupId = "tx_dup_${System.currentTimeMillis()}"
         recentLocalTxHours[dupId] = nowHour
+        val dupSplits = tx.splits.mapIndexed { idx, sp ->
+            sp.copy(id = "${dupId}_sp_$idx", transactionId = dupId, sortOrder = idx)
+        }
         val duplicated = tx.copy(
             id = dupId,
             isoDate = PayCycleEngine.todayIso(),
             hourOfDay = nowHour,
             createdAtEpochMs = 0L,
-            updatedAtEpochMs = 0L
+            updatedAtEpochMs = 0L,
+            splits = dupSplits
         )
         onDuplicated(duplicated)
         safeLaunch("duplicateTransaction") {
-            repository.upsertTransaction(duplicated)
+            repository.upsertTransactionWithSplitsAndTags(
+                tx = duplicated,
+                splits = dupSplits,
+                tags = duplicated.tags,
+                userId = currentUserId
+            )
         }
     }
 
@@ -2069,7 +2259,12 @@ class MasroufiViewModel(
         val tx = _lastDeletedTx.value ?: return
         _lastDeletedTx.value = null
         safeLaunch("undoDeleteTransaction") {
-            repository.upsertTransaction(tx.copy(createdAtEpochMs = 0L, updatedAtEpochMs = 0L))
+            repository.upsertTransactionWithSplitsAndTags(
+                tx = tx.copy(createdAtEpochMs = 0L, updatedAtEpochMs = 0L),
+                splits = tx.splits,
+                tags = tx.tags,
+                userId = currentUserId
+            )
         }
     }
 
@@ -2547,11 +2742,15 @@ class MasroufiViewModel(
         val credits: List<SavedCreditEntity>,
         val loans: List<LoanItem>,
         val repayments: List<LoanRepaymentItem>,
-        val recurringRules: List<RecurringRuleItem>
+        val recurringRules: List<RecurringRuleItem>,
+        val tags: List<TagItem>,
+        val transactionSplits: List<TransactionSplitItem>,
+        val transactionTags: List<TransactionTagLink>
     )
 
     /**
-     * Phase 3: Portable Backup v3 (all Room user tables incl. saved_credits, loans, recurring_rules + FiscalRepository,
+     * Phase 3 & 8A: Portable Backup v3 (all Room user tables incl. saved_credits, loans, recurring_rules,
+     * transaction_splits, tags, transaction_tags + FiscalRepository,
      * exact Long centimes, PBKDF2-HMAC-SHA256 600k iterations + AES-256-GCM with AAD, zero Keystore).
      * Runs KDF & encryption off the main thread on [Dispatchers.Default].
      */
@@ -2567,7 +2766,16 @@ class MasroufiViewModel(
                 credits = runCatching { repository.getSavedCredits(currentUserId) }.getOrDefault(emptyList()),
                 loans = runCatching { repository.getLoans(currentUserId) }.getOrDefault(currentState.loans),
                 repayments = runCatching { repository.getLoanRepayments(currentUserId) }.getOrDefault(currentState.loanRepayments),
-                recurringRules = runCatching { repository.getRecurringRules(currentUserId) }.getOrDefault(currentState.recurringRules)
+                recurringRules = runCatching { repository.getRecurringRules(currentUserId) }.getOrDefault(currentState.recurringRules),
+                tags = runCatching { repository.getTags(currentUserId) }.getOrDefault(currentState.tags),
+                transactionSplits = runCatching { repository.getSplitsForUser(currentUserId) }.getOrDefault(
+                    currentState.allTransactions.flatMap { tx -> tx.splits.map { it.copy(transactionId = tx.id) } }
+                ),
+                transactionTags = runCatching { repository.getTransactionTagsForUser(currentUserId) }.getOrDefault(
+                    currentState.allTransactions.flatMap { tx ->
+                        tx.tags.map { tag -> TransactionTagLink(tx.id, tag.id, currentUserId) }
+                    }
+                )
             )
         }
         val plainV3 = BackupSerializer.encodeV3Backup(
@@ -2577,7 +2785,10 @@ class MasroufiViewModel(
             appVersion = appVersion,
             loans = repoLists.loans,
             loanRepayments = repoLists.repayments,
-            recurringRules = repoLists.recurringRules
+            recurringRules = repoLists.recurringRules,
+            tags = repoLists.tags,
+            transactionSplits = repoLists.transactionSplits,
+            transactionTags = repoLists.transactionTags
         )
         return PortableBackupCrypto.encrypt(
             plaintextUtf8 = plainV3,
@@ -2672,7 +2883,10 @@ class MasroufiViewModel(
                     parsed.savedCredits.size +
                     parsed.loans.size +
                     parsed.loanRepayments.size +
-                    parsed.recurringRules.size
+                    parsed.recurringRules.size +
+                    parsed.tags.size +
+                    parsed.transactionSplits.size +
+                    parsed.transactionTags.size
                 val chunks = ceil(totalOps.coerceAtLeast(1) / 400.0).toInt().coerceAtLeast(1)
                 BackupImportPreview(
                     isEncrypted = isEnc,
@@ -2690,7 +2904,9 @@ class MasroufiViewModel(
                     encryptionVersion = encVersion,
                     appVersion = parsed.appVersion,
                     loansCount = parsed.loans.size,
-                    recurringRulesCount = parsed.recurringRules.size
+                    recurringRulesCount = parsed.recurringRules.size,
+                    tagsCount = parsed.tags.size,
+                    transactionSplitsCount = parsed.transactionSplits.size
                 )
             }
         } finally {
@@ -2794,7 +3010,10 @@ class MasroufiViewModel(
                 credits = runCatching { repository.getSavedCredits(currentUserId) }.getOrDefault(emptyList()),
                 loans = runCatching { repository.getLoans(currentUserId) }.getOrDefault(currentState.loans),
                 repayments = runCatching { repository.getLoanRepayments(currentUserId) }.getOrDefault(currentState.loanRepayments),
-                recurringRules = runCatching { repository.getRecurringRules(currentUserId) }.getOrDefault(currentState.recurringRules)
+                recurringRules = runCatching { repository.getRecurringRules(currentUserId) }.getOrDefault(currentState.recurringRules),
+                tags = runCatching { repository.getTags(currentUserId) }.getOrDefault(currentState.tags),
+                transactionSplits = runCatching { repository.getSplitsForUser(currentUserId) }.getOrDefault(emptyList()),
+                transactionTags = runCatching { repository.getTransactionTagsForUser(currentUserId) }.getOrDefault(emptyList())
             )
         }
         val existingCredits = existingRepoLists.credits
@@ -2808,7 +3027,10 @@ class MasroufiViewModel(
                 fiscal = currentFiscal,
                 loans = existingLoans,
                 loanRepayments = existingRepayments,
-                recurringRules = existingRecurringRules
+                recurringRules = existingRecurringRules,
+                tags = existingRepoLists.tags,
+                transactionSplits = existingRepoLists.transactionSplits,
+                transactionTags = existingRepoLists.transactionTags
             )
         } else null
 
@@ -2908,7 +3130,10 @@ class MasroufiViewModel(
                     staleLoanIdsToDelete = staleLoanIds,
                     staleLoanRepaymentIdsToDelete = staleRepaymentIds,
                     recurringRules = parsed.recurringRules,
-                    staleRecurringRuleIdsToDelete = staleRecurringRuleIds
+                    staleRecurringRuleIdsToDelete = staleRecurringRuleIds,
+                    transactionSplits = parsed.transactionSplits,
+                    tags = parsed.tags,
+                    transactionTags = parsed.transactionTags
                 )
             }
 

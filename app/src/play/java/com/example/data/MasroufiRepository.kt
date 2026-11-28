@@ -885,7 +885,10 @@ class MasroufiRepository(private val db: FirebaseFirestore) : MasroufiDataSource
         staleLoanIdsToDelete: List<String>,
         staleLoanRepaymentIdsToDelete: List<String>,
         recurringRules: List<com.example.domain.RecurringRuleItem>,
-        staleRecurringRuleIdsToDelete: List<String>
+        staleRecurringRuleIdsToDelete: List<String>,
+        transactionSplits: List<com.example.domain.TransactionSplitItem>,
+        tags: List<com.example.domain.TagItem>,
+        transactionTags: List<com.example.domain.TransactionTagLink>
     ) {
         val uid = requireUserId(userId)
         val userRef = db.collection("users").document(uid)
