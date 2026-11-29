@@ -1,0 +1,4 @@
+- Split transactions across multiple budget envelopes with exact integer centime validation (expenses and incomes).
+- Custom tags with inline editor chips, Settings tag manager, and offline FTS4 tag search.
+- Optional automatic payday salary crediting directly into your chosen bank account with month-end clamping (28/29/30/31) and zero double-counting.
+- Encrypted Backup v3 updated to round-trip splits and tags while remaining backward-compatible with older backups.

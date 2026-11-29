@@ -1,0 +1,14 @@
+Masroufi is an offline-first, privacy-focused personal finance and pay-cycle budgeting app tailored for everyday money management in Morocco (MAD / DH), with full support for English, French, Arabic (RTL), and Moroccan Darija.
+
+Built strictly for local privacy in this FOSS edition, Masroufi stores all financial data exclusively on your device inside a SQLCipher-encrypted Room database with zero trackers, zero ads, and zero proprietary cloud SDKs. All monetary values use exact integer centimes to eliminate floating-point rounding drift.
+
+Key features:
+- Pay-Cycle Budgeting & Safe-to-Spend: Track your daily safe spending allowance around custom paydays (1-31 with automatic month-end clamping), rollover envelopes, and optional automatic salary crediting directly into your chosen bank account on payday.
+- Split Transactions & Custom Tags: Split any expense or income across multiple budget envelopes with exact centime balance checks, and organize activity with reusable custom tags.
+- Accounts, Loans & Net Worth: Manage cash, bank, and mobile wallet accounts, transfers, personal loans (borrowed/lent), Daret rotating savings groups, and real-time liquid net worth.
+- Recurring Rules & Cash-Flow Forecast: Schedule recurring bills and income with idempotent auto-posting or confirmation prompts, plus pay-cycle and rolling 30-day cash-flow projections.
+- Offline Full-Text Search & Insights: Instant SQLite FTS4 search across descriptions, categories, and tags, multi-criteria filtering, anomaly detection, and category trends.
+- Encrypted Portable Backups (v3): Create password-protected PBKDF2-HMAC-SHA256 + AES-256-GCM JSON backups with preview and atomic restore, plus safe CSV exports.
+- Bank Statement Import & Local Tools: Import CSV and text-based PDF bank statements (BCP, CIH, Attijariwafa, BMCE, CFG/SG) offline, and plan Moroccan Vignette, Zakat/Hawl, and credit amortization scenarios.
+- Opt-In Local Wi-Fi LAN Companion: Temporarily inspect your budget from a desktop browser on the same local network over a PIN-paired, loopback/LAN-only server that is off by default.
+- App Lock & Privacy Masking: Protect access with PIN/biometric App Lock, FLAG_SECURE screen protection, and one-tap amount masking (••••) across screens and widgets.

@@ -1,0 +1,4 @@
+- Ventilation des dépenses et revenus sur plusieurs enveloppes avec contrôle exact au centime près.
+- Étiquettes personnalisées (tags) dans l'éditeur, gestionnaire dédié dans les Paramètres et recherche hors ligne FTS4.
+- Crédit automatique optionnel du salaire sur le compte bancaire le jour de paie (ajustement fin de mois 28/29/30/31, zéro double comptage).
+- Sauvegarde chiffrée v3 mise à jour pour préserver ventilations et tags tout en restant rétrocompatible.

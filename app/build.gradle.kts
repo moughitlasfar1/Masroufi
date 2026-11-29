@@ -101,7 +101,7 @@ android {
   }
   dependenciesInfo {
     includeInApk = false
-    includeInBundle = true
+    includeInBundle = false
   }
   packaging {
     resources {

@@ -1,0 +1,1 @@
+Budget hors ligne par cycle de paie en DH, chiffré localement (SQLCipher)

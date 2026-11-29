@@ -1,0 +1,14 @@
+Masroufi est une application de finances personnelles et de budget par cycle de paie conçue pour fonctionner hors ligne au Maroc (MAD / DH), avec prise en charge complète du français, de l'arabe (RTL), de la darija marocaine et de l'anglais.
+
+Pensée pour la confidentialité locale dans cette édition FOSS, Masroufi stocke toutes vos données exclusivement sur votre appareil dans une base Room chiffrée par SQLCipher, sans traceurs, sans publicité et sans SDK cloud propriétaires. Tous les montants sont calculés en centimes entiers exacts sans approximation flottante.
+
+Fonctionnalités principales :
+- Budget par cycle de paie et reste à dépenser : Suivez votre budget quotidien sûr autour de votre jour de paie (1 à 31 avec ajustement automatique en fin de mois), vos enveloppes avec report et le crédit automatique optionnel du salaire sur votre compte bancaire.
+- Transactions ventilées et étiquettes personnalisées : Répartissez une dépense ou un revenu sur plusieurs enveloppes au centime près et classez vos opérations avec des tags réutilisables.
+- Comptes, prêts et patrimoine net : Gérez espèces, comptes bancaires et portefeuilles mobiles, virements, prêts personnels (Sellef), Daret et patrimoine net liquide en temps réel.
+- Règles récurrentes et prévision de trésorerie : Automatisez vos factures et revenus récurrents (saisie automatique ou confirmation) avec prévision sur le cycle ou sur 30 jours glissants.
+- Recherche plein texte hors ligne et analyses : Recherche instantanée SQLite FTS4 par libellé, catégorie ou tag, filtres multicritères, détection d'anomalies et tendances par catégorie.
+- Sauvegardes portables chiffrées (v3) : Exportez des sauvegardes JSON protégées par mot de passe (PBKDF2-HMAC-SHA256 + AES-256-GCM) avec aperçu et restauration atomique, ainsi que des exports CSV sûrs.
+- Import de relevés bancaires et outils locaux : Importez hors ligne vos relevés CSV et PDF textuels (BCP, CIH, Attijariwafa, BMCE, CFG/SG) et planifiez Vignette, Zakat/Hawl et simulations de crédit.
+- Compagnon Wi-Fi LAN optionnel : Consultez votre budget depuis un ordinateur sur le même réseau local via un serveur local appairé par code PIN, désactivé par défaut.
+- Verrouillage et masquage : Protégez l'accès par PIN ou biométrie, activez FLAG_SECURE et masquez les montants (••••) en un geste sur les écrans et widgets.
