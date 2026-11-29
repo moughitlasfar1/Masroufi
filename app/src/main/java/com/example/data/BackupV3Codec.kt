@@ -156,6 +156,9 @@ object BackupV3Codec {
                     put("themeMode", state.customPrefs.normalizedThemeMode())
                     put("eurToMadRate", state.customPrefs.normalizedEurRate())
                     put("usdToMadRate", state.customPrefs.normalizedUsdRate())
+                    put("salaryAutoCreditEnabled", state.customPrefs.salaryAutoCreditEnabled)
+                    put("salaryAccountId", state.customPrefs.salaryAccountId)
+                    put("salaryCreditDay", state.customPrefs.salaryCreditDay.coerceIn(0, 31))
                 }
             )
 
@@ -515,7 +518,10 @@ object BackupV3Codec {
                 eurToMadRate = customObj.optDouble("eurToMadRate", 10.85)
                     .let { if (!it.isNaN() && !it.isInfinite() && it in 0.5..500.0) it else 10.85 },
                 usdToMadRate = customObj.optDouble("usdToMadRate", 9.95)
-                    .let { if (!it.isNaN() && !it.isInfinite() && it in 0.5..500.0) it else 9.95 }
+                    .let { if (!it.isNaN() && !it.isInfinite() && it in 0.5..500.0) it else 9.95 },
+                salaryAutoCreditEnabled = customObj.optBoolean("salaryAutoCreditEnabled", true),
+                salaryAccountId = customObj.optString("salaryAccountId", "").trim().take(128),
+                salaryCreditDay = customObj.optInt("salaryCreditDay", 0).coerceIn(0, 31)
             )
         } else null
 

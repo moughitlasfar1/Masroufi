@@ -413,7 +413,10 @@ data class CustomizationPrefs(
     val extendedDashboardOrder: List<String> = DEFAULT_EXTENDED_DASHBOARD_ORDER,
     val themeMode: String = "system", // "system", "light", "dark"
     val eurToMadRate: Double = 10.85,
-    val usdToMadRate: Double = 9.95
+    val usdToMadRate: Double = 9.95,
+    val salaryAutoCreditEnabled: Boolean = true,
+    val salaryAccountId: String = "",
+    val salaryCreditDay: Int = 0 // 0 = inherit profile.payCycleDay; 1..31 supports month-end clamping
 ) {
     fun normalizedThemeMode(): String = normalizeThemeMode(themeMode)
 
@@ -526,7 +529,10 @@ data class CustomizationPrefs(
     fun encodeSubtitlePipe(): String {
         val legacyOrder = normalizedOrder().joinToString(",")
         val extOrder = resolvedDashboardOrder().joinToString(",")
-        return "$accentPalette|$currencySymbol|$legacyOrder|${normalizedThemeMode()}|${normalizedEurRate()}|${normalizedUsdRate()}|${toPhase6VisibilityMask()}|$extOrder"
+        val safeSalaryAcc = salaryAccountId.trim().replace("|", "")
+        val safeSalaryDay = salaryCreditDay.coerceIn(0, 31)
+        val autoFlag = if (salaryAutoCreditEnabled) "1" else "0"
+        return "$accentPalette|$currencySymbol|$legacyOrder|${normalizedThemeMode()}|${normalizedEurRate()}|${normalizedUsdRate()}|${toPhase6VisibilityMask()}|$extOrder|$autoFlag|$safeSalaryAcc|$safeSalaryDay"
     }
 
     companion object {
@@ -587,6 +593,12 @@ data class CustomizationPrefs(
             val showUpcoming = if (rawPhase6Mask != null) (rawPhase6Mask and 2) != 0 else true
             val showRecent = if (rawPhase6Mask != null) (rawPhase6Mask and 4) != 0 else true
             val extOrder = normalizeExtendedOrderString(parts.getOrNull(7))
+            val salaryAutoEnabled = when (parts.getOrNull(8)?.trim()?.lowercase(Locale.ROOT)) {
+                "0", "false" -> false
+                else -> true
+            }
+            val parsedSalaryAccountId = parts.getOrNull(9)?.trim().orEmpty().take(128)
+            val parsedSalaryCreditDay = parts.getOrNull(10)?.trim()?.toIntOrNull()?.coerceIn(0, 31) ?: 0
             val rawMask = if (item.dayOrTurn > 0) item.dayOrTurn else 127
             val hasInsightsBit = item.dayOrTurn >= 64 || item.dayOrTurn <= 0
             return CustomizationPrefs(
@@ -608,7 +620,10 @@ data class CustomizationPrefs(
                 extendedDashboardOrder = extOrder,
                 themeMode = parsedThemeMode,
                 eurToMadRate = parsedEurRate,
-                usdToMadRate = parsedUsdRate
+                usdToMadRate = parsedUsdRate,
+                salaryAutoCreditEnabled = salaryAutoEnabled,
+                salaryAccountId = parsedSalaryAccountId,
+                salaryCreditDay = parsedSalaryCreditDay
             )
         }
     }

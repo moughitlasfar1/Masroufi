@@ -79,7 +79,9 @@ import com.example.BuildConfig
 import com.example.data.CustomizationPrefs
 import com.example.domain.AppStrings
 import com.example.domain.PayCycleEngine
+import com.example.domain.SalaryAutoCreditEngine
 import com.example.domain.Translations
+import com.example.domain.salarySettingsStringsFor
 import com.example.notifications.MasroufiNotificationManager
 import com.example.security.AppSecurityManager
 import com.example.ui.theme.AccentCoral
@@ -103,6 +105,7 @@ fun SettingsBottomSheet(
     onLinkGoogleAccount: () -> Unit = {},
     onDismiss: () -> Unit,
     onSaveSettings: (Money, Int, Boolean) -> Unit,
+    onSaveBudgetAndSalarySettings: ((Money, Int, Boolean, Boolean, String, Int) -> Unit)? = null,
     onToggleTheme: () -> Unit = {},
     onSelectThemeMode: (String) -> Unit = {},
     onSelectLanguage: (String) -> Unit = {},
@@ -124,9 +127,22 @@ fun SettingsBottomSheet(
 ) {
     val context = LocalContext.current
     val lang = state.profile.language
+    val salaryUi = remember(lang) { salarySettingsStringsFor(lang) }
+    val initialPayDay = remember(state.profile.payCycleDay, state.customPrefs.salaryCreditDay) {
+        SalaryAutoCreditEngine.effectiveSalaryPayDay(state.profile, state.customPrefs)
+    }
     var budgetText by remember { mutableStateOf(state.profile.baseBudget.formatDhRounded(useGrouping = false)) }
-    var payDayText by remember { mutableStateOf(state.profile.payCycleDay.toString()) }
+    var payDayText by remember { mutableStateOf(initialPayDay.toString()) }
     var rolloverEnabled by remember { mutableStateOf(state.profile.rolloverEnabled) }
+    var salaryAutoCreditEnabled by remember { mutableStateOf(state.customPrefs.salaryAutoCreditEnabled) }
+    var selectedSalaryAccountId by remember {
+        mutableStateOf(
+            SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+                accounts = state.accounts.map { it.account },
+                preferredAccountId = state.customPrefs.salaryAccountId
+            )
+        )
+    }
     var localMoreFeatures by remember(moreFeaturesEnabled) { mutableStateOf(moreFeaturesEnabled) }
 
     var flagSecureEnabled by remember { mutableStateOf(AppSecurityManager.isFlagSecureEnabled(context)) }
@@ -275,10 +291,11 @@ fun SettingsBottomSheet(
             }
 
             // SECTION 1: BUDGET (Single-open Tesler's Law Accordion)
+            val displayedPayDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(state.profile, state.customPrefs)
             ExpressiveAccordionCard(
                 title = strings.settingsSecBudget,
-                subtitle = "${strings.salaryLabel} • ${strings.payCycleDayLabel}",
-                summaryBadge = "${PayCycleEngine.formatAmountOrMask(state.profile.baseBudget, state.hideAmounts)} $cur • J${state.profile.payCycleDay}",
+                subtitle = "${strings.salaryLabel} • ${salaryUi.payDayInputLabel}",
+                summaryBadge = "${PayCycleEngine.formatAmountOrMask(state.profile.baseBudget, state.hideAmounts)} $cur • J$displayedPayDay",
                 summaryBadgeColor = MaterialTheme.colorScheme.primary,
                 icon = Icons.Default.AccountBalanceWallet,
                 accentColor = MaterialTheme.colorScheme.primary,
@@ -287,6 +304,11 @@ fun SettingsBottomSheet(
                 headerTestTag = "accordion_settings_budget",
                 modifier = Modifier.testTag("settings_section_budget")
             ) {
+                    val parsedSalaryPreview = MoneyParser.parseMoroccanAmountToCentimes(budgetText)
+                        ?.let { Money.fromCentimes(it) }
+                        ?.takeIf { it.isPositive }
+                        ?: state.profile.baseBudget
+                    val parsedPayDayPreview = (payDayText.toIntOrNull() ?: displayedPayDay).coerceIn(1, 31)
 
                     OutlinedTextField(
                         value = budgetText,
@@ -295,18 +317,52 @@ fun SettingsBottomSheet(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_salary_amount_input")
                     )
 
                     OutlinedTextField(
                         value = payDayText,
                         onValueChange = { payDayText = it },
-                        label = { Text(strings.payCycleDayLabel) },
+                        label = { Text(salaryUi.payDayInputLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_salary_payday_input")
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(1, 5, 25, 28, 30, 31).forEach { quickDay ->
+                            FilterChip(
+                                selected = parsedPayDayPreview == quickDay,
+                                onClick = { payDayText = quickDay.toString() },
+                                label = {
+                                    Text(
+                                        text = if (quickDay == 31) salaryUi.payDayEndOfMonthChip else salaryUi.payDayShortChip(quickDay),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                modifier = Modifier.testTag("settings_payday_chip_$quickDay")
+                            )
+                        }
+                    }
+
+                    if (parsedPayDayPreview >= 29) {
+                        Text(
+                            text = salaryUi.payDayClampingHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -324,6 +380,104 @@ fun SettingsBottomSheet(
                             checked = rolloverEnabled,
                             onCheckedChange = { rolloverEnabled = it }
                         )
+                    }
+
+                    // Auto-credit salary directly into target bank account on payday
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_salary_autocredit_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = salaryUi.autoCreditToggleTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = salaryUi.autoCreditToggleSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Switch(
+                                    checked = salaryAutoCreditEnabled,
+                                    onCheckedChange = { salaryAutoCreditEnabled = it },
+                                    modifier = Modifier.testTag("settings_salary_autocredit_switch")
+                                )
+                            }
+
+                            if (salaryAutoCreditEnabled && state.accounts.isNotEmpty()) {
+                                Text(
+                                    text = salaryUi.salaryAccountLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    state.accounts.forEach { accWithBal ->
+                                        val acc = accWithBal.account
+                                        val isSelected = selectedSalaryAccountId == acc.id
+                                        val balLabel = PayCycleEngine.formatCurrencyOrMask(
+                                            accWithBal.currentBalance,
+                                            cur,
+                                            state.hideAmounts
+                                        )
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { selectedSalaryAccountId = acc.id },
+                                            label = {
+                                                Text(
+                                                    text = "${acc.name} ($balLabel)",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("settings_salary_account_chip_${acc.id}")
+                                        )
+                                    }
+                                }
+                            }
+
+                            val selectedAccountName = state.accounts
+                                .firstOrNull { it.account.id == selectedSalaryAccountId }
+                                ?.account?.name
+                                ?: salaryUi.salaryAccountEmptyFallback
+                            val summaryText = if (salaryAutoCreditEnabled) {
+                                salaryUi.autoCreditSummaryActive(
+                                    selectedAccountName,
+                                    parsedPayDayPreview,
+                                    PayCycleEngine.formatCurrencyOrMask(parsedSalaryPreview, cur, state.hideAmounts)
+                                )
+                            } else {
+                                salaryUi.autoCreditSummaryPaused
+                            }
+                            Text(
+                                text = summaryText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (salaryAutoCreditEnabled) AccentEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("settings_salary_autocredit_summary")
+                            )
+                        }
                     }
 
                     Row(
@@ -346,8 +500,20 @@ fun SettingsBottomSheet(
                         Button(
                             onClick = {
                                 val b = MoneyParser.parseMoroccanAmountToCentimes(budgetText)?.let { Money.fromCentimes(it) }?.takeIf { it.isPositive } ?: Money.fromDh(6400)
-                                val d = (payDayText.toIntOrNull() ?: 1).coerceIn(1, 28)
-                                onSaveSettings(b, d, rolloverEnabled)
+                                val rawDay = (payDayText.toIntOrNull() ?: displayedPayDay).coerceIn(1, 31)
+                                val cycleDay = rawDay.coerceIn(1, 28)
+                                if (onSaveBudgetAndSalarySettings != null) {
+                                    onSaveBudgetAndSalarySettings(
+                                        b,
+                                        cycleDay,
+                                        rolloverEnabled,
+                                        salaryAutoCreditEnabled,
+                                        selectedSalaryAccountId,
+                                        rawDay
+                                    )
+                                } else {
+                                    onSaveSettings(b, cycleDay, rolloverEnabled)
+                                }
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(16.dp),

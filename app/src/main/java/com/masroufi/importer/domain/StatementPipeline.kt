@@ -5,6 +5,7 @@ import com.example.data.DefaultCategoryResolver
 import com.example.data.EnvelopeConfig
 import com.example.data.TransactionItem
 import com.example.domain.PayCycleEngine
+import com.example.domain.SalaryAutoCreditEngine
 import com.masroufi.core.Money
 import java.util.Locale
 
@@ -99,6 +100,7 @@ object StatementPipeline {
 
         val fileIdOccurrences = HashMap<String, Int>()
         val matchedSignatureCounts = HashMap<String, Int>()
+        val matchedAutoSalaryIds = HashSet<String>()
         val candidates = ArrayList<ImportCandidateRow>(rows.size)
 
         for (row in rows) {
@@ -146,10 +148,23 @@ object StatementPipeline {
             val dupSig = duplicateSignature(row.isoDate, amount, txType)
             val existingCount = existingSignatureCounts[dupSig] ?: 0
             val alreadyMatched = matchedSignatureCounts[dupSig] ?: 0
+            val matchingAutoSalary = if (txType == "income") {
+                SalaryAutoCreditEngine.findMatchingAutoPostedSalary(
+                    amountCentimes = amount.centimes,
+                    direction = "income",
+                    isoDate = row.isoDate,
+                    accountId = bankAccId,
+                    allTransactions = existingTransactions.filterNot { it.id in matchedAutoSalaryIds }
+                )
+            } else null
+
             val isProbableDuplicate = if (deterministicId in existingIds) {
                 true
             } else if (existingCount > alreadyMatched) {
                 matchedSignatureCounts[dupSig] = alreadyMatched + 1
+                true
+            } else if (matchingAutoSalary != null) {
+                matchedAutoSalaryIds.add(matchingAutoSalary.id)
                 true
             } else {
                 false

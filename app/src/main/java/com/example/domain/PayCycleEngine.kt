@@ -309,6 +309,34 @@ object PayCycleEngine {
         return isoDate >= window.startIso && isoDate <= window.endIso
     }
 
+    /**
+     * Computes cycle extra incomes (exact `Long` centimes), strictly excluding auto-posted
+     * monthly salary transactions (`rec_auto_salary:*`) so `profile.baseBudget` and the
+     * credited salary income transaction are NEVER double-counted in the same pay cycle.
+     */
+    fun computeCycleExtraIncomes(pastOrTodayCycleTxs: List<TransactionItem>): Money {
+        var extraCentimes = 0L
+        for (tx in pastOrTodayCycleTxs) {
+            if (tx.type != "income") continue
+            if (SalaryAutoCreditEngine.isAutoSalaryTransaction(tx)) continue
+            extraCentimes = Math.addExact(extraCentimes, tx.amount.centimes)
+        }
+        return Money.fromCentimes(extraCentimes)
+    }
+
+    /**
+     * Computes total available cycle budget (`baseBudget + non-salary extra incomes + rollover`)
+     * using exact integer `Long` centimes with zero double-counting of auto-credited salary.
+     */
+    fun computeCycleAvailableBudget(
+        baseBudget: Money,
+        pastOrTodayCycleTxs: List<TransactionItem>,
+        totalRollover: Money = Money.ZERO
+    ): Money {
+        val extraIncomes = computeCycleExtraIncomes(pastOrTodayCycleTxs)
+        return baseBudget + extraIncomes + totalRollover
+    }
+
     fun resolveEnvelopeKey(
         category: String,
         desc: String,

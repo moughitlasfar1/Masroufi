@@ -463,6 +463,16 @@ object CashFlowForecastEngine {
                 includeOverdueBeforeRange = true
             )
             for (occ in occurrences) {
+                if (rule.id == SalaryAutoCreditEngine.SALARY_RULE_ID &&
+                    SalaryAutoCreditEngine.hasPostedSalaryForMonthOrCycle(
+                        referenceIsoDate = occ.occurrenceIsoDate,
+                        existingTransactions = transactions,
+                        existingRule = rule,
+                        activeWindow = activeWindow
+                    )
+                ) {
+                    continue
+                }
                 val isInflow = when (rule.direction) {
                     RecurrenceDirection.INCOME -> true
                     RecurrenceDirection.EXPENSE -> false

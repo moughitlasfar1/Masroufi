@@ -231,8 +231,11 @@ class LanCompanionServer(
                         PayCycleEngine.isInWindow(it.isoDate, activeWindow) && it.isoDate <= todayIso
                     }
                     val cycleExpenses = cycleTxs.filter { it.type == "expense" }.sumMoney { it.amount }
-                    val cycleIncomes = cycleTxs.filter { it.type == "income" }.sumMoney { it.amount }
-                    val totalAvailable = profile.baseBudget + cycleIncomes
+                    val cycleIncomes = PayCycleEngine.computeCycleExtraIncomes(cycleTxs)
+                    val totalAvailable = PayCycleEngine.computeCycleAvailableBudget(
+                        baseBudget = profile.baseBudget,
+                        pastOrTodayCycleTxs = cycleTxs
+                    )
                     val remainingBudget = totalAvailable - cycleExpenses
                     val daysLeft = activeWindow.daysRemaining.coerceAtLeast(1)
                     val safeToday = if (remainingBudget.isPositive) {

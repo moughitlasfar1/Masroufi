@@ -362,13 +362,20 @@ fun BankDetectionReviewSheet(
                         )
                     } else {
                         pendingItems.forEach { item ->
-                            val duplicateManualTx: TransactionItem? = remember(item, state.cycleTransactions) {
+                            val targetBankAccountId = remember(state.accounts, state.customPrefs.salaryAccountId) {
+                                com.example.domain.SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+                                    accounts = state.accounts.map { it.account },
+                                    preferredAccountId = state.customPrefs.salaryAccountId
+                                )
+                            }
+                            val duplicateManualTx: TransactionItem? = remember(item, state.allTransactions, targetBankAccountId) {
                                 BankMessageParser.findRecentManualMatch(
                                     amount = item.amount,
                                     direction = item.direction,
                                     isoDate = item.isoDate,
-                                    allTransactions = state.cycleTransactions,
-                                    nowMs = item.createdAtMillis
+                                    allTransactions = state.allTransactions,
+                                    nowMs = item.createdAtMillis,
+                                    accountId = targetBankAccountId
                                 )
                             }
 

@@ -697,18 +697,30 @@ object BankMessageParser {
     }
 
     /**
-     * Step 9: Checks if a manual or voice transaction of the same amount & direction was logged recently
-     * (either on the same ISO date or within ±10 minutes of `createdAt`).
+     * Step 9 & Salary Auto-Credit Dedup:
+     * Checks if a manual/voice transaction of the same amount & direction was logged recently
+     * (within ±10 minutes or same ISO date), OR if an auto-posted salary transaction with the
+     * exact same `amountCentimes` and `accountId` already exists within a ±3 day window.
      */
     fun findRecentManualMatch(
         amount: Money,
         direction: String,
         isoDate: String,
         allTransactions: List<TransactionItem>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        accountId: String? = null
     ): TransactionItem? {
+        SalaryAutoCreditEngine.findMatchingAutoPostedSalary(
+            amountCentimes = amount.centimes,
+            direction = direction,
+            isoDate = isoDate,
+            accountId = accountId,
+            allTransactions = allTransactions
+        )?.let { return it }
+
         val tenMinutesMs = 10 * 60 * 1000L
         return allTransactions.firstOrNull { tx ->
+            if (SalaryAutoCreditEngine.isAutoSalaryTransaction(tx)) return@firstOrNull false
             tx.type == direction &&
                 tx.amount == amount &&
                 (

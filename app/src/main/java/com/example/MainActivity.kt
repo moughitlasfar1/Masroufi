@@ -1776,6 +1776,16 @@ fun MainFeatureScreen(
                     onSaveSettings = { b, day, roll ->
                         viewModel.saveBudgetSettings(b, day, roll)
                     },
+                    onSaveBudgetAndSalarySettings = { b, cycleDay, roll, autoCredit, salaryAccId, creditDay ->
+                        viewModel.saveBudgetSettings(
+                            baseBudget = b,
+                            payCycleDay = cycleDay,
+                            rolloverEnabled = roll,
+                            salaryAutoCreditEnabled = autoCredit,
+                            salaryAccountId = salaryAccId,
+                            salaryCreditDay = creditDay
+                        )
+                    },
                     onToggleTheme = { viewModel.toggleTheme() },
                     onSelectThemeMode = { modeKey ->
                         viewModel.setThemeMode(modeKey, systemInDark)
@@ -1855,13 +1865,17 @@ fun MainFeatureScreen(
                     onConfirmDetection = { item ->
                         com.example.notifications.BankDetectionStore.removePendingItem(context, item.id)
                         val isTransfer = item.direction == "transfer"
+                        val resolvedBankAccId = com.example.domain.SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+                            accounts = state.accounts.map { it.account },
+                            preferredAccountId = state.customPrefs.salaryAccountId
+                        )
                         viewModel.saveTransaction(
                             existingId = "tx_${System.currentTimeMillis()}",
                             type = item.direction,
                             amount = item.amount,
                             category = if (isTransfer) strings.transferAction else item.suggestedCategoryName,
                             envelopeKey = if (isTransfer) "autre" else item.suggestedEnvelopeKey,
-                            accountId = "acc_bank",
+                            accountId = resolvedBankAccId,
                             toAccountId = if (isTransfer) "acc_cash" else "",
                             desc = item.merchant.ifBlank { item.suggestedCategoryName },
                             isoDate = item.isoDate
@@ -1873,13 +1887,17 @@ fun MainFeatureScreen(
                     onEditDetection = { item ->
                         com.example.notifications.BankDetectionStore.removePendingItem(context, item.id)
                         val isTransfer = item.direction == "transfer"
+                        val resolvedBankAccId = com.example.domain.SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+                            accounts = state.accounts.map { it.account },
+                            preferredAccountId = state.customPrefs.salaryAccountId
+                        )
                         val prefilled = TransactionItem(
                             id = "tx_${System.currentTimeMillis()}",
                             type = item.direction,
                             amount = item.amount,
                             category = if (isTransfer) strings.transferAction else item.suggestedCategoryName,
                             envelopeKey = if (isTransfer) "autre" else item.suggestedEnvelopeKey,
-                            accountId = "acc_bank",
+                            accountId = resolvedBankAccId,
                             toAccountId = if (isTransfer) "acc_cash" else "",
                             desc = item.merchant.ifBlank { item.suggestedCategoryName },
                             isoDate = item.isoDate

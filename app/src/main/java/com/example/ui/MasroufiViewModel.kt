@@ -35,6 +35,7 @@ import com.example.domain.RecurrenceScheduleEngine
 import com.example.domain.RecurringOccurrence
 import com.example.domain.RecurringPostResult
 import com.example.domain.RecurringRuleItem
+import com.example.domain.SalaryAutoCreditEngine
 import com.example.domain.SmartInsight
 import com.example.domain.SmartReminder
 import com.example.domain.SplitTransactionValidator
@@ -1334,13 +1335,17 @@ class MasroufiViewModel(
             }
             Money.fromCentimes(savingsCentimes)
         }
-        val cycleIncomes = pastOrTodayCycleTxs.filter { it.type == "income" }.map { it.amount }.sumMoney()
+        val cycleIncomes = PayCycleEngine.computeCycleExtraIncomes(pastOrTodayCycleTxs)
         val prevCycleExpenses = txs.filter {
             it.type == "expense" && PayCycleEngine.isInWindow(it.isoDate, prevWindow) && it.isoDate <= todayIso
         }.map { it.amount }.sumMoney()
 
         val totalRollover = envelopeStatuses.map { it.rolloverAmount }.sumMoney()
-        val totalAvailable = profile.baseBudget + cycleIncomes + totalRollover
+        val totalAvailable = PayCycleEngine.computeCycleAvailableBudget(
+            baseBudget = profile.baseBudget,
+            pastOrTodayCycleTxs = pastOrTodayCycleTxs,
+            totalRollover = totalRollover
+        )
         val remaining = totalAvailable - cycleExpenses
 
         val bills = finItems.filter { it.itemType == "bill" }.sortedBy { it.dayOrTurn }
@@ -1719,17 +1724,94 @@ class MasroufiViewModel(
         }
     }
 
-    fun saveBudgetSettings(baseBudget: Money, payCycleDay: Int, rolloverEnabled: Boolean) {
+    fun saveBudgetSettings(
+        baseBudget: Money,
+        payCycleDay: Int,
+        rolloverEnabled: Boolean,
+        salaryAutoCreditEnabled: Boolean = uiState.value.customPrefs.salaryAutoCreditEnabled,
+        salaryAccountId: String = uiState.value.customPrefs.salaryAccountId,
+        salaryCreditDay: Int = payCycleDay,
+        todayIso: String = PayCycleEngine.todayIso()
+    ) {
         val cur = uiState.value.profile
+        val clampedBudget = baseBudget.coerceAtLeast(Money.fromDh(100))
+        val effectiveAnchorDay = salaryCreditDay.coerceIn(1, 31)
         val updated = cur.copy(
-            baseBudget = baseBudget.coerceAtLeast(Money.fromDh(100)),
+            baseBudget = clampedBudget,
             payCycleDay = payCycleDay.coerceIn(1, 28),
             rolloverEnabled = rolloverEnabled
         )
+        val resolvedAccId = SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+            accounts = uiState.value.accounts.map { it.account },
+            preferredAccountId = salaryAccountId
+        )
+        val updatedPrefs = uiState.value.customPrefs.copy(
+            salaryAutoCreditEnabled = salaryAutoCreditEnabled,
+            salaryAccountId = resolvedAccId,
+            salaryCreditDay = effectiveAnchorDay
+        )
         _optimisticProfile.value = updated
+        _optimisticCustomPrefs.value = updatedPrefs
         _selectedCycleKey.value = null
+        val prefsItem = buildCustomPrefsFinancialItem(updatedPrefs, _customPrefsItemCreatedAt.value)
         safeLaunch("saveBudgetSettings") {
             repository.saveProfile(updated)
+            repository.upsertFinancialItem(prefsItem)
+            syncSalaryAutoCreditRuleInternal(
+                profile = updated,
+                prefs = updatedPrefs,
+                todayIso = todayIso
+            )
+        }
+    }
+
+    internal suspend fun syncSalaryAutoCreditRuleInternal(
+        profile: UserProfile,
+        prefs: CustomizationPrefs,
+        todayIso: String = PayCycleEngine.todayIso()
+    ) {
+        val existingRules = repository.getRecurringRules(currentUserId)
+        val existingSalaryRule = existingRules.firstOrNull { it.id == SalaryAutoCreditEngine.SALARY_RULE_ID }
+        val existingTxs = uiState.value.allTransactions.ifEmpty {
+            repository.searchTransactions(
+                criteria = TransactionSearchCriteria(type = "income"),
+                userId = currentUserId
+            )
+        }
+        val accounts = uiState.value.accounts.map { it.account }
+        val resolvedAccountId = SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+            accounts = accounts,
+            preferredAccountId = prefs.salaryAccountId
+        )
+        val anchorDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(profile, prefs)
+        val activeWindow = PayCycleEngine.computeCycleWindow(
+            payCycleDay = profile.payCycleDay,
+            monthOffset = 0,
+            nowIso = todayIso
+        )
+
+        if (!prefs.salaryAutoCreditEnabled && existingSalaryRule == null) {
+            return
+        }
+
+        val updatedRule = SalaryAutoCreditEngine.buildUpdatedSalaryRule(
+            userId = currentUserId,
+            salaryAmount = profile.baseBudget,
+            anchorDayOfMonth = anchorDay,
+            accountId = resolvedAccountId,
+            enabled = prefs.salaryAutoCreditEnabled,
+            lang = profile.language,
+            todayIso = todayIso,
+            existingRule = existingSalaryRule,
+            existingTransactions = existingTxs,
+            activeWindow = activeWindow
+        )
+        repository.upsertRecurringRule(updatedRule, currentUserId)
+        if (prefs.salaryAutoCreditEnabled && !updatedRule.isPaused) {
+            repository.processDueAutoPostRules(
+                todayIso = todayIso,
+                userId = currentUserId
+            )
         }
     }
 
@@ -2234,11 +2316,30 @@ class MasroufiViewModel(
             )
         }
 
+        val effectiveAnchorDay = payDay.coerceIn(1, 31)
+        val resolvedSalaryAccId = SalaryAutoCreditEngine.resolveDefaultSalaryAccountId(
+            accounts = uiState.value.accounts.map { it.account },
+            preferredAccountId = uiState.value.customPrefs.salaryAccountId
+        )
+        val updatedPrefs = uiState.value.customPrefs.copy(
+            salaryAutoCreditEnabled = uiState.value.customPrefs.salaryAutoCreditEnabled,
+            salaryAccountId = resolvedSalaryAccId,
+            salaryCreditDay = effectiveAnchorDay
+        )
+        _optimisticCustomPrefs.value = updatedPrefs
+        val prefsItem = buildCustomPrefsFinancialItem(updatedPrefs, _customPrefsItemCreatedAt.value)
+
         safeLaunch("completeQuickOnboarding") {
             repository.saveProfile(updatedProfile)
+            repository.upsertFinancialItem(prefsItem)
             if (updatedEnvelopes.isNotEmpty()) {
                 repository.upsertEnvelopesAtomically(updatedEnvelopes)
             }
+            syncSalaryAutoCreditRuleInternal(
+                profile = updatedProfile,
+                prefs = updatedPrefs,
+                todayIso = PayCycleEngine.todayIso()
+            )
             onDone()
         }
     }
