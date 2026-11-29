@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.example.data.AccountItem
@@ -123,20 +124,20 @@ class Phase8ASplitsAndTagsUiTest {
 
         composeRule.waitForIdle()
         // Default 50/50 split (100 + 100 = 200) is balanced -> Save button enabled
-        composeRule.onNodeWithTag("split_balance_status_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("split_save_btn").assertIsEnabled()
+        composeRule.onNodeWithTag("split_balance_status_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("split_save_btn").performScrollTo().assertIsEnabled()
 
         // Change first row from 100 to 120 -> sum is 220 != 200 -> Save button disabled
-        composeRule.onNodeWithTag("split_amount_input_0").performTextClearance()
+        composeRule.onNodeWithTag("split_amount_input_0").performScrollTo().performTextClearance()
         composeRule.onNodeWithTag("split_amount_input_0").performTextInput("120")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("split_save_btn").assertIsNotEnabled()
+        composeRule.onNodeWithTag("split_save_btn").performScrollTo().assertIsNotEnabled()
 
         // Fix second row to 80 -> 120 + 80 = 200 -> Save button enabled and applies exact centimes
-        composeRule.onNodeWithTag("split_amount_input_1").performTextClearance()
+        composeRule.onNodeWithTag("split_amount_input_1").performScrollTo().performTextClearance()
         composeRule.onNodeWithTag("split_amount_input_1").performTextInput("80")
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("split_save_btn").assertIsEnabled().performClick()
+        composeRule.onNodeWithTag("split_save_btn").performScrollTo().assertIsEnabled().performClick()
         composeRule.waitForIdle()
 
         assertEquals(2, appliedSplits?.size)
@@ -163,17 +164,17 @@ class Phase8ASplitsAndTagsUiTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tx_split_section_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx_split_section_card").performScrollTo().assertIsDisplayed()
 
         // Switch to transfer -> split section must disappear
-        composeRule.onNodeWithTag("tx_type_tab_transfer").performClick()
+        composeRule.onNodeWithTag("tx_type_tab_transfer").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tx_split_section_card").assertDoesNotExist()
 
         // Switch to income -> split section must reappear
-        composeRule.onNodeWithTag("tx_type_tab_income").performClick()
+        composeRule.onNodeWithTag("tx_type_tab_income").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tx_split_section_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("tx_split_section_card").performScrollTo().assertIsDisplayed()
     }
 
     @Test
