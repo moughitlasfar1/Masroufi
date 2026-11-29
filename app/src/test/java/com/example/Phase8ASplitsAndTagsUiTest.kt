@@ -12,12 +12,12 @@ import androidx.compose.ui.test.performTextInput
 import com.example.data.AccountItem
 import com.example.data.EnvelopeConfig
 import com.example.data.TransactionItem
+import com.example.domain.AccountWithBalance
+import com.example.domain.EnvelopeStatus
 import com.example.domain.TagItem
 import com.example.domain.TransactionSplitItem
 import com.example.domain.Translations
-import com.example.ui.AccountStatus
 import com.example.ui.DashboardState
-import com.example.ui.EnvelopeStatus
 import com.example.ui.InlineTagSelectorSection
 import com.example.ui.SplitTransactionEditorSheet
 import com.example.ui.TagManagerBottomSheet
@@ -46,16 +46,37 @@ class Phase8ASplitsAndTagsUiTest {
     val composeRule = createComposeRule()
 
     private fun sampleEnvelopes() = listOf(
-        EnvelopeConfig(id = "e1", key = "alimentation", name = "Alimentation", percentage = 40.0),
-        EnvelopeConfig(id = "e2", key = "transport", name = "Transport", percentage = 30.0),
-        EnvelopeConfig(id = "e3", key = "sante", name = "Santé", percentage = 30.0)
+        EnvelopeConfig(id = "e1", key = "alimentation", nameFr = "Alimentation", nameAr = "بقالة", nameDarija = "تقدية", nameEn = "Groceries", percentage = 40.0),
+        EnvelopeConfig(id = "e2", key = "transport", nameFr = "Transport", nameAr = "نقل", nameDarija = "طونسبور", nameEn = "Transport", percentage = 30.0),
+        EnvelopeConfig(id = "e3", key = "sante", nameFr = "Santé", nameAr = "صحة", nameDarija = "صحة", nameEn = "Health", percentage = 30.0)
     )
 
     private fun sampleDashboardState(): DashboardState {
-        val envs = sampleEnvelopes().map { EnvelopeStatus(config = it, allocated = Money.fromDh(1000), spent = Money.ZERO) }
+        val envs = sampleEnvelopes().map {
+            EnvelopeStatus(
+                config = it,
+                baseAllocated = Money.fromDh(1000),
+                rolloverAmount = Money.ZERO,
+                totalAvailable = Money.fromDh(1000),
+                spent = Money.ZERO,
+                remaining = Money.fromDh(1000),
+                usagePercent = 0,
+                isOver90Percent = false
+            )
+        }
         val accs = listOf(
-            AccountStatus(AccountItem(id = "acc_cash", name = "Cash", kind = "cash", initialBalance = Money.fromDh(1000)), Money.fromDh(1000)),
-            AccountStatus(AccountItem(id = "acc_bank", name = "CIH", kind = "bank", initialBalance = Money.fromDh(5000)), Money.fromDh(5000))
+            AccountWithBalance(
+                account = AccountItem(id = "acc_cash", name = "Cash", kind = "cash", initialBalance = Money.fromDh(1000)),
+                currentBalance = Money.fromDh(1000),
+                totalIn = Money.ZERO,
+                totalOut = Money.ZERO
+            ),
+            AccountWithBalance(
+                account = AccountItem(id = "acc_bank", name = "CIH", kind = "bank", initialBalance = Money.fromDh(5000)),
+                currentBalance = Money.fromDh(5000),
+                totalIn = Money.ZERO,
+                totalOut = Money.ZERO
+            )
         )
         return DashboardState(
             envelopes = envs,

@@ -409,7 +409,11 @@ class Phase8ASplitsAndTagsTest {
         )
 
         val encoded = BackupV3Codec.encodeV3Backup(state = state)
-        val decoded = BackupV3Codec.decodeV3Backup(encoded)
+        val decoded = BackupV3Codec.decodeV3Backup(
+            obj = JSONObject(encoded),
+            currentUserId = userId,
+            fallbackProfile = state.profile
+        )
 
         assertEquals(1, decoded.tags.size)
         assertEquals("ramadan", decoded.tags.first().normalizedName)
@@ -449,7 +453,11 @@ class Phase8ASplitsAndTagsTest {
             rc.remove("transactionSplits")
             rc.remove("transactionTags")
         }
-        val legacyDecoded = BackupV3Codec.decodeV3Backup(legacyObj.toString())
+        val legacyDecoded = BackupV3Codec.decodeV3Backup(
+            obj = legacyObj,
+            currentUserId = userId,
+            fallbackProfile = state.profile
+        )
         assertTrue(legacyDecoded.tags.isEmpty())
         assertTrue(legacyDecoded.transactionSplits.isEmpty())
         assertTrue(legacyDecoded.transactionTags.isEmpty())
