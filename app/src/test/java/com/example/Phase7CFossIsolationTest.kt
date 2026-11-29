@@ -49,8 +49,8 @@ class Phase7CFossIsolationTest {
 
         // Core identity invariants must remain unchanged across both flavors
         assertEquals("com.masroufi.app", BuildConfig.APPLICATION_ID)
-        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("1.6.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
     }
 
     @Test

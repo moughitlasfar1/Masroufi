@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Phase 4 Release Hardening verification tests:
- * 1. Version bump (`1.5.0` / `versionCode = 8`) & Backup v3 metadata propagation.
+ * 1. Version bump (`1.6.0` / `versionCode = 9`) & Backup v3 metadata propagation.
  * 2. Merged AndroidManifest security invariants (`allowBackup="false"`, `usesCleartextTraffic="false"`,
  *    explicit component export & permission guards).
  * 3. Portable Backup v3 PBKDF2-HMAC-SHA256 + AES-256-GCM encryption/decryption with exact Long centimes.
@@ -62,14 +62,14 @@ class Phase4ReleaseHardeningTest {
     }
 
     @Test
-    fun `build config reflects v1_5_0 release version and versionCode 8`() {
-        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
-        assertEquals(8, BuildConfig.VERSION_CODE)
+    fun `build config reflects v1_6_0 release version and versionCode 9`() {
+        assertEquals("1.6.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
         assertEquals("com.masroufi.app", BuildConfig.APPLICATION_ID)
     }
 
     @Test
-    fun `backup v3 export stamps v1_5_0 and round-trips exact centimes through PortableBackupCrypto`() {
+    fun `backup v3 export stamps v1_6_0 and round-trips exact centimes through PortableBackupCrypto`() {
         val profile = UserProfile(
             id = "profile",
             userId = "local_device_user",
@@ -124,8 +124,8 @@ class Phase4ReleaseHardeningTest {
         val plainBackupJson = BackupV3Codec.encodeV3Backup(state = state)
         val root = JSONObject(plainBackupJson)
         assertEquals(BackupV3Codec.BACKUP_VERSION_V3, root.getInt("backupVersion"))
-        assertEquals("1.5.0", root.getString("appVersion"))
-        assertEquals("1.5.0", root.getJSONObject("metadata").getString("appVersion"))
+        assertEquals("1.6.0", root.getString("appVersion"))
+        assertEquals("1.6.0", root.getJSONObject("metadata").getString("appVersion"))
 
         val passphrase = "Masroufi!Release#150"
         val encryptResult = PortableBackupCrypto.encryptBlocking(
