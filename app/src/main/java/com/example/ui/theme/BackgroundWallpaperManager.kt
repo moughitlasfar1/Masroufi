@@ -55,7 +55,7 @@ object BackgroundWallpaperManager {
     private const val KEY_MODE = "wallpaper_mode"
     private const val KEY_DIM_LEVEL = "wallpaper_dim_level"
     private const val CUSTOM_BG_FILENAME = "masroufi_custom_bg.jpg"
-    private const val MAX_IMAGE_DIMENSION = 1440
+    internal const val MAX_IMAGE_DIMENSION = 1080
 
     val ALLOWED_MODES = setOf("none", "zellige", "atlas", "sahara", "custom")
     val ALLOWED_DIM_LEVELS = setOf("light", "medium", "strong")
@@ -79,9 +79,45 @@ object BackgroundWallpaperManager {
     fun customPhotoFile(context: Context): File = File(context.filesDir, CUSTOM_BG_FILENAME)
 
     fun ensureLoaded(context: Context) {
-        if (isInitialized) return
+        if (isInitialized) {
+            ensureCustomBitmapLoaded(context)
+            return
+        }
         reloadFromDisk(context)
         isInitialized = true
+    }
+
+    /**
+     * Re-hydrates the in-memory custom wallpaper bitmap lazily if it was evicted during
+     * [trimMemoryCache] while the app was backgrounded.
+     */
+    fun ensureCustomBitmapLoaded(context: Context) {
+        val cur = _stateFlow.value
+        if (cur.mode != "custom" || !cur.hasSavedCustomPhoto || cur.customBitmap != null) return
+        val file = customPhotoFile(context)
+        if (!file.exists() || file.length() <= 0L) return
+        val decoded = decodeBoundedFile(file, MAX_IMAGE_DIMENSION)
+        if (decoded != null) {
+            _stateFlow.value = cur.copy(
+                customBitmap = decoded.asImageBitmap(),
+                revision = cur.revision + 1
+            )
+        }
+    }
+
+    /**
+     * Phase 2 (Memory Vitals): Evicts the decoded custom wallpaper bitmap from heap when the app
+     * enters background or experiences memory pressure, preserving user settings so it reloads
+     * seamlessly when foregrounded.
+     */
+    fun trimMemoryCache() {
+        val cur = _stateFlow.value
+        if (cur.customBitmap != null) {
+            _stateFlow.value = cur.copy(
+                customBitmap = null,
+                revision = cur.revision + 1
+            )
+        }
     }
 
     fun reloadFromDisk(context: Context) {
@@ -90,12 +126,11 @@ object BackgroundWallpaperManager {
         val dimLevel = normalizeDimLevel(prefs.getString(KEY_DIM_LEVEL, "medium"))
         val file = customPhotoFile(context)
         val hasFile = file.exists() && file.length() > 0L
-        val decodedBitmap = if (hasFile) {
-            runCatching {
-                BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-            }.getOrNull()
-        } else null
         val effectiveMode = if (rawMode == "custom" && !hasFile) "none" else rawMode
+        // Only keep the decoded bitmap resident in heap when custom mode is actually selected.
+        val decodedBitmap = if (hasFile && effectiveMode == "custom") {
+            decodeBoundedFile(file, MAX_IMAGE_DIMENSION)?.asImageBitmap()
+        } else null
         _stateFlow.value = BackgroundWallpaperState(
             mode = effectiveMode,
             dimLevel = dimLevel,
@@ -114,8 +149,15 @@ object BackgroundWallpaperManager {
             .edit()
             .putString(KEY_MODE, effectiveMode)
             .apply()
+        val nextBitmap = if (effectiveMode == "custom") {
+            cur.customBitmap ?: decodeBoundedFile(customPhotoFile(context), MAX_IMAGE_DIMENSION)?.asImageBitmap()
+        } else {
+            // Release custom wallpaper bitmap immediately when switching to procedural or none mode.
+            null
+        }
         _stateFlow.value = cur.copy(
             mode = effectiveMode,
+            customBitmap = nextBitmap,
             revision = cur.revision + 1
         )
     }
@@ -143,41 +185,49 @@ object BackgroundWallpaperManager {
             }
             if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return false
 
-            var sampleSize = 1
-            val maxSide = max(boundsOpts.outWidth, boundsOpts.outHeight)
-            while (maxSide / sampleSize > MAX_IMAGE_DIMENSION * 2) {
-                sampleSize *= 2
-            }
+            val sampleSize = computeInSampleSize(
+                width = boundsOpts.outWidth,
+                height = boundsOpts.outHeight,
+                maxDimension = MAX_IMAGE_DIMENSION
+            )
 
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+                inPreferredConfig = Bitmap.Config.RGB_565
             }
             val rawBitmap = resolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return false
 
             val scaled = scaleDownIfNeeded(rawBitmap, MAX_IMAGE_DIMENSION)
+            if (scaled !== rawBitmap && !rawBitmap.isRecycled) {
+                rawBitmap.recycle()
+            }
             saveCustomPhotoBitmap(context, scaled)
         }.getOrDefault(false)
     }
 
     fun saveCustomPhotoBitmap(context: Context, bitmap: Bitmap): Boolean {
         return runCatching {
+            val bounded = scaleDownIfNeeded(bitmap, MAX_IMAGE_DIMENSION)
             val file = customPhotoFile(context)
             FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                bounded.compress(Bitmap.CompressFormat.JPEG, 84, out)
                 out.flush()
+            }
+            if (bounded !== bitmap && !bounded.isRecycled) {
+                bounded.recycle()
             }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_MODE, "custom")
                 .apply()
+            val reloaded = decodeBoundedFile(file, MAX_IMAGE_DIMENSION) ?: bitmap
             val cur = _stateFlow.value
             _stateFlow.value = cur.copy(
                 mode = "custom",
                 hasSavedCustomPhoto = true,
-                customBitmap = bitmap.asImageBitmap(),
+                customBitmap = reloaded.asImageBitmap(),
                 revision = cur.revision + 1
             )
             isInitialized = true
@@ -206,6 +256,36 @@ object BackgroundWallpaperManager {
         )
     }
 
+    internal fun computeInSampleSize(width: Int, height: Int, maxDimension: Int): Int {
+        var sampleSize = 1
+        val maxSide = max(width, height)
+        while (maxSide / (sampleSize * 2) >= maxDimension) {
+            sampleSize *= 2
+        }
+        return sampleSize.coerceAtLeast(1)
+    }
+
+    private fun decodeBoundedFile(file: File, maxDimension: Int): Bitmap? {
+        return runCatching {
+            if (!file.exists() || file.length() <= 0L) return null
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
+                return BitmapFactory.decodeFile(file.absolutePath)
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDimension)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
+            val scaled = scaleDownIfNeeded(decoded, maxDimension)
+            if (scaled !== decoded && !decoded.isRecycled) {
+                decoded.recycle()
+            }
+            scaled
+        }.getOrNull()
+    }
+
     private fun scaleDownIfNeeded(src: Bitmap, maxDimension: Int): Bitmap {
         val w = src.width
         val h = src.height
@@ -225,6 +305,21 @@ fun BackgroundWallpaperLayer(
     isDarkTheme: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(
+        wallpaperState.mode,
+        wallpaperState.hasSavedCustomPhoto,
+        wallpaperState.customBitmap == null
+    ) {
+        if (wallpaperState.mode == "custom" &&
+            wallpaperState.hasSavedCustomPhoto &&
+            wallpaperState.customBitmap == null
+        ) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                BackgroundWallpaperManager.ensureCustomBitmapLoaded(context)
+            }
+        }
+    }
     when (wallpaperState.mode) {
         "custom" -> {
             val bmp = wallpaperState.customBitmap

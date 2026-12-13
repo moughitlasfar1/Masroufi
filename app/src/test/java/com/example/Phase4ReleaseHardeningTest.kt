@@ -161,15 +161,28 @@ class Phase4ReleaseHardeningTest {
     }
 
     @Test
-    fun `merged manifest enforces allowBackup false, no cleartext traffic, and strict component exports`() {
+    fun `merged manifest enforces flavor-accurate backup posture, no cleartext traffic, and strict component exports`() {
         val pm = context.packageManager
         val appInfo = pm.getApplicationInfo(context.packageName, 0)
 
-        assertEquals(
-            "android:allowBackup must be false",
-            0,
-            appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP
-        )
+        if (BuildConfig.IS_FOSS) {
+            assertEquals(
+                "FOSS build MUST keep android:allowBackup=false",
+                0,
+                appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP
+            )
+            assertEquals("FOSS build MUST NOT register a backupAgent", null, appInfo.backupAgentName)
+        } else {
+            assertTrue(
+                "Play build enables android:allowBackup=true strictly for Restore Credentials",
+                (appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
+            )
+            assertEquals(
+                "Play build MUST declare MasroufiBackupAgent for Tier 1 restore",
+                "com.example.MasroufiBackupAgent",
+                appInfo.backupAgentName
+            )
+        }
         assertEquals(
             "android:usesCleartextTraffic must be false",
             0,

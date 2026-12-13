@@ -1,10 +1,10 @@
-# Masroufi Security Hardening ProGuard / R8 Rules (SEC-09)
+# Masroufi Security Hardening & 2027 DEX Optimization ProGuard / R8 Rules
 
 # Preserve line numbers for crash diagnostics while hiding original source file names
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Preserve Kotlin metadata, generic signatures, and annotations required by Firestore & Compose
+# Preserve Kotlin metadata, generic signatures, and annotations required by Firestore, Room & Compose
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 -keep class kotlin.Metadata { *; }
 
@@ -17,8 +17,8 @@
     public static int e(...);
 }
 
-# SEC-09: Keep ONLY the Firestore @IgnoreExtraProperties data models that require reflection;
-# allow R8 to obfuscate com.example.security, com.example.domain, and repository logic.
+# SEC-09: Keep ONLY the Firestore @IgnoreExtraProperties / @Keep data models that require reflection;
+# allow R8 to shrink and obfuscate com.example.security, com.example.domain, and repository logic.
 -keep class com.example.data.UserProfile { *; }
 -keep class com.example.data.TransactionItem { *; }
 -keep class com.example.data.AccountItem { *; }
@@ -26,14 +26,18 @@
 -keep class com.example.data.FinancialItem { *; }
 -keep class com.masroufi.credit.data.SavedCreditEntity { *; }
 
-# Keep Firebase Firestore, Auth, and App Check classes
--keep class com.google.firebase.** { *; }
--dontwarn com.google.firebase.**
+# Firebase, Jetpack Credential Manager & Google Identity:
+# Rely on each AAR's official consumer ProGuard rules instead of blanket library-wide wildcard keeps
+# so R8 can strip unused SDK code and improve release DEX shrinking/obfuscation ratios.
 -keepnames class * implements com.google.firebase.firestore.DocumentSnapshot
-
-# Keep Jetpack Credential Manager & Google Identity Services
--keep class androidx.credentials.** { *; }
--keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class com.google.firebase.components.ComponentRegistrar
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
+-keep class androidx.credentials.playservices.CredentialProviderPlayServicesImpl {
+    public <init>(android.content.Context);
+}
+-dontwarn com.google.firebase.**
 -dontwarn androidx.credentials.**
 -dontwarn com.google.android.libraries.identity.googleid.**
 
@@ -43,9 +47,7 @@
     volatile <fields>;
 }
 
-# R8 Full Mode fix: room-runtime 2.6.1 (used internally by WorkManager) only declares
-# `-keep class * extends androidx.room.RoomDatabase` without `{ <init>(); }`, which causes
-# R8 Full Mode to strip WorkDatabase_Impl.<init>() and crash WorkManagerInitializer on launch.
+# R8 Full Mode fix: room-runtime (used internally by WorkManager) needs public <init>() on RoomDatabase subclasses
 -keep class * extends androidx.room.RoomDatabase {
     public <init>();
 }
@@ -57,54 +59,69 @@
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class com.example.notifications.MasroufiNotificationWorker { *; }
--keep class com.example.notifications.EveningReminderWorker { *; }
--keep class com.example.notifications.BankListenerHealthWorker { *; }
--keep class com.example.notifications.RecurringAutoPostWorker { *; }
+-keep class com.example.notifications.MasroufiNotificationWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.example.notifications.EveningReminderWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.example.notifications.BankListenerHealthWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.example.notifications.RecurringAutoPostWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
 
 # Explicit defense-in-depth keep rules for manifest-registered components
--keep class com.example.MasroufiApplication { *; }
--keep class com.example.notifications.BankNotificationListenerService { *; }
--keep class com.example.notifications.QuickCaptureBootReceiver { *; }
--keep class com.example.notifications.NotificationActionReceiver { *; }
--keep class com.example.widget.MasroufiAppWidget { *; }
--keep class com.example.widget.MasroufiQuickTileService { *; }
--keep class com.example.widget.MasroufiVoiceTileService { *; }
--keep class com.example.widget.MasroufiSafeTodayTileService { *; }
--keep class com.example.widget.WidgetConfigActivity { *; }
--keep class com.example.widget.QuickCaptureActivity { *; }
--keep class com.example.widget.AssistantEntryActivity { *; }
+-keep class com.example.MasroufiApplication { public <init>(); }
+-keep class com.example.MasroufiBackupAgent { public <init>(); }
+-keep class com.example.notifications.BankNotificationListenerService { public <init>(); }
+-keep class com.example.notifications.QuickCaptureBootReceiver { public <init>(); }
+-keep class com.example.notifications.NotificationActionReceiver { public <init>(); }
+-keep class com.example.widget.MasroufiAppWidget { public <init>(); }
+-keep class com.example.widget.MasroufiQuickTileService { public <init>(); }
+-keep class com.example.widget.MasroufiVoiceTileService { public <init>(); }
+-keep class com.example.widget.MasroufiSafeTodayTileService { public <init>(); }
+-keep class com.example.widget.WidgetConfigActivity { public <init>(); }
+-keep class com.example.widget.QuickCaptureActivity { public <init>(); }
+-keep class com.example.widget.AssistantEntryActivity { public <init>(); }
 
 # R8 Full Mode fix: versionedparcelable consumer rule omits <init>()
 -keep class * implements androidx.versionedparcelable.VersionedParcelable {
     <init>();
 }
 
-# SQLCipher for Android (minimal R8 rules: net.zetetic.database.** and JNI native methods only)
--keep class net.zetetic.database.** { *; }
+# SQLCipher for Android (targeted JNI bridge keep only)
+-keep class net.zetetic.database.sqlcipher.SQLiteConnection { *; }
+-keep class net.zetetic.database.sqlcipher.SQLiteDebug { *; }
+-keep class net.zetetic.database.sqlcipher.SQLiteGlobal { *; }
+-keep class net.zetetic.database.sqlcipher.SQLiteCustomFunction { *; }
+-keep class net.zetetic.database.sqlcipher.SQLiteDatabaseHook { *; }
 -keepclasseswithmembernames class * {
     native <methods>;
 }
 
-# PDFBox-Android (on-device bank statement PDF text extraction)
--keep class com.tom_roush.pdfbox.** { *; }
--keep class com.tom_roush.fontbox.** { *; }
+# PDFBox-Android (targeted text extraction & font loading entry points instead of keeping unused graphics/forms APIs)
+-keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader { *; }
+-keep class com.tom_roush.pdfbox.pdmodel.PDDocument { *; }
+-keep class com.tom_roush.pdfbox.text.PDFTextStripper { *; }
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.SecurityHandler { *; }
+-keep class * extends com.tom_roush.pdfbox.pdmodel.encryption.SecurityHandler { *; }
+-keep class * extends com.tom_roush.pdfbox.contentstream.operator.OperatorProcessor { *; }
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn com.tom_roush.fontbox.**
 -dontwarn org.bouncycastle.**
 -dontwarn java.awt.**
 -dontwarn javax.imageio.**
 
-# Bundled ML Kit Latin Text Recognition (on-device receipt & scanned PDF OCR)
--keep class com.google.mlkit.vision.text.** { *; }
+# Bundled ML Kit Latin Text Recognition (rely on ML Kit AAR consumer rules + keep TextRegistrar)
+-keep class com.google.mlkit.vision.text.latin.TextRecognizerOptions { *; }
 -dontwarn com.google.mlkit.vision.text.**
 
 # Phase 7B: Embedded Local LAN Companion (Ktor CIO + Foreground Service)
--keep class com.example.lan.LanCompanionService { *; }
--keep class io.ktor.server.cio.** { *; }
--keep class io.ktor.network.** { *; }
+-keep class com.example.lan.LanCompanionService { public <init>(); }
+-keep class io.ktor.server.cio.CIO { *; }
+-keep class io.ktor.server.cio.CIOApplicationEngine { *; }
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
 -dontwarn java.lang.management.**
-
-

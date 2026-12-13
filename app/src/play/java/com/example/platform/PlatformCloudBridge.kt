@@ -13,6 +13,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.launch
 
 /**
  * Play distribution implementation of [PlatformCloudBridge]: backs optional Google Sign-In,
@@ -62,6 +63,25 @@ object PlatformCloudBridge {
     }
 
     fun resolveWebClientId(context: Context): String = resolveDefaultWebClientId(context)
+
+    /**
+     * Phase 3 (2027 Zero-Tap Sign-In Restoration):
+     * On startup, silently ensures already signed-in users have a Restore Credential synced on
+     * this device, or runs the Tier 2 Zero-Tap restore fallback if not yet signed in.
+     */
+    fun onAppStartRestoreAndSync(context: Context, scope: CoroutineScope) {
+        val appContext = context.applicationContext
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                PlatformIntegrityBridge.initializeFirebaseOnly(appContext)
+                if (currentAuthenticatedUidOrNull() != null) {
+                    RestoreCredentialManager.ensureRestoreKeyCreatedIfSignedIn(appContext)
+                } else {
+                    RestoreCredentialManager.attemptZeroTapRestore(appContext)
+                }
+            }
+        }
+    }
 
     @Composable
     fun CloudAuthGateScreen(

@@ -51,7 +51,7 @@ class BankDetectionPipelineAuditTest {
         val smsPkg = "com.google.android.apps.messaging"
         BankDetectionStore.setPackageAllowed(context, smsPkg, true)
 
-        val t1 = 1_795_090_000_000L
+        val t1 = System.currentTimeMillis() - 600_000L
         val t2 = t1 + 120_000L
         val convKey = "0|$smsPkg|1|bcp_thread|1000"
 
@@ -96,7 +96,7 @@ class BankDetectionPipelineAuditTest {
         val totalThreads = 50
         val pool = Executors.newFixedThreadPool(8)
         val latch = CountDownLatch(totalThreads)
-        val baseTime = 1_795_090_000_000L
+        val baseTime = System.currentTimeMillis() - 600_000L
 
         for (i in 1..totalThreads) {
             pool.execute {
@@ -136,7 +136,7 @@ class BankDetectionPipelineAuditTest {
         BankDetectionStore.setAutoConfirmEnabled(context, true)
         BankDetectionStore.setAutoConfirmMaxAmount(context, Money.fromDh(500))
 
-        val t1 = 1_795_090_000_000L
+        val t1 = System.currentTimeMillis() - 600_000L
         val first = BankDetectionStore.processIncomingNotification(
             context = context,
             sourcePackage = smsPkg,
@@ -179,7 +179,7 @@ class BankDetectionPipelineAuditTest {
             sourcePackage = bankPkg,
             rawTitle = "CIH Bank",
             rawBody = "Paiement par carte de 275,00 MAD chez SECRET_MERCHANT_XYZ",
-            nowMillis = 1_795_090_000_000L
+            nowMillis = System.currentTimeMillis() - 60_000L
         )
         assertNotNull(detected)
         assertEquals("D10: maskedSamplePreview must be empty", "", detected!!.maskedSamplePreview)

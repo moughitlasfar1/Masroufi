@@ -41,11 +41,16 @@ android {
       isDefault = true
       buildConfigField("Boolean", "IS_FOSS", "false")
       buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"play\"")
+      val restoreBaseUrl = (project.findProperty("RESTORE_CREDENTIALS_BASE_URL") as? String
+        ?: System.getenv("RESTORE_CREDENTIALS_BASE_URL")
+        ?: "").trim()
+      buildConfigField("String", "RESTORE_CREDENTIALS_BASE_URL", "\"$restoreBaseUrl\"")
     }
     create("foss") {
       dimension = "distribution"
       buildConfigField("Boolean", "IS_FOSS", "true")
       buildConfigField("String", "DISTRIBUTION_FLAVOR", "\"foss\"")
+      buildConfigField("String", "RESTORE_CREDENTIALS_BASE_URL", "\"\"")
     }
   }
 
@@ -104,6 +109,10 @@ android {
     includeInBundle = false
   }
   packaging {
+    jniLibs {
+      // Phase 1 (2027 16 KB Page Size): Keep native .so libraries uncompressed and 16 KB ZIP-aligned.
+      useLegacyPackaging = false
+    }
     resources {
       excludes += setOf(
         "META-INF/INDEX.LIST",

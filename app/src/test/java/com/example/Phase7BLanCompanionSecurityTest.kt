@@ -654,14 +654,22 @@ class Phase7BLanCompanionSecurityTest {
     }
 
     @Test
-    fun `manifest keeps allowBackup=false, usesCleartextTraffic=false, LanCompanionService non-exported dataSync, and PIN-free private notification`() {
+    fun `manifest enforces flavor-accurate backup posture, usesCleartextTraffic=false, LanCompanionService non-exported dataSync, and PIN-free private notification`() {
         val pm = context.packageManager
         val appInfo = pm.getApplicationInfo(context.packageName, 0)
-        assertEquals(
-            "android:allowBackup MUST remain false",
-            0,
-            appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP
-        )
+        if (BuildConfig.IS_FOSS) {
+            assertEquals(
+                "FOSS android:allowBackup MUST remain false",
+                0,
+                appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP
+            )
+        } else {
+            assertTrue(
+                "Play android:allowBackup=true strictly backs Restore Credentials with empty exclusion XML",
+                (appInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
+            )
+            assertEquals("com.example.MasroufiBackupAgent", appInfo.backupAgentName)
+        }
         assertEquals(
             "android:usesCleartextTraffic MUST remain false",
             0,

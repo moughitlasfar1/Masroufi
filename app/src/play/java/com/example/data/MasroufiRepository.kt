@@ -854,6 +854,39 @@ class MasroufiRepository(private val db: FirebaseFirestore) : MasroufiDataSource
         }
     }
 
+    private fun buildSavedCreditPayload(uid: String, credit: SavedCreditEntity): Map<String, Any> {
+        val safeType = if (credit.type in setOf("CONSOMMATION", "AUTO", "IMMOBILIER")) credit.type else "CONSOMMATION"
+        val safeLoan = credit.loanAmount.coerceAtLeast(Money(1L))
+        val safeDown = credit.downPayment.coerceIn(Money.ZERO, safeLoan)
+        val safePrincipal = credit.financedPrincipal.coerceIn(Money.ZERO, safeLoan)
+        val safeDuration = credit.durationMonths.coerceIn(1, 360)
+        val safeDeferred = credit.deferredMonths.coerceIn(0, (safeDuration - 1).coerceAtMost(12))
+        val safeMaxDti = if (credit.maxAllowedDti in setOf(45.0, 50.0, 55.0, 60.0)) credit.maxAllowedDti else 45.0
+        val createdAtVal: Any = if (credit.createdAtEpochMs > 0L) {
+            Timestamp(Date(credit.createdAtEpochMs.coerceAtMost(System.currentTimeMillis())))
+        } else {
+            FieldValue.serverTimestamp()
+        }
+        return hashMapOf(
+            "userId" to uid,
+            "type" to safeType,
+            "loanAmount" to safeLoan.toBigDecimalDh().toDouble(),
+            "downPayment" to safeDown.toBigDecimalDh().toDouble(),
+            "financedPrincipal" to safePrincipal.toBigDecimalDh().toDouble(),
+            "durationMonths" to safeDuration,
+            "deferredMonths" to safeDeferred,
+            "annualInterestRateHt" to credit.annualInterestRateHt.coerceIn(0.0, 50.0),
+            "applyInterestTva" to credit.applyInterestTva,
+            "insuranceRate" to credit.insuranceRate.coerceIn(0.0, 20.0),
+            "monthlyPayment" to credit.monthlyPayment.coerceAtLeast(Money.ZERO).toBigDecimalDh().toDouble(),
+            "totalCost" to credit.totalCost.coerceAtLeast(Money.ZERO).toBigDecimalDh().toDouble(),
+            "debtToIncomeRatio" to credit.debtToIncomeRatio.coerceIn(0.0, 10_000.0),
+            "maxAllowedDti" to safeMaxDti,
+            "linkToMonthlyExpenses" to credit.linkToMonthlyExpenses,
+            "createdAt" to createdAtVal
+        )
+    }
+
     private sealed interface BatchOp {
         data class SetOp(val ref: DocumentReference, val payload: Map<String, Any>) : BatchOp
         data class DeleteOp(val ref: DocumentReference) : BatchOp
@@ -939,6 +972,16 @@ class MasroufiRepository(private val db: FirebaseFirestore) : MasroufiDataSource
                 allOperations.add(BatchOp.SetOp(ref, buildTransactionPayload(uid, tx)))
             }
 
+            val restoredCreditIds = mutableSetOf<String>()
+            savedCredits.forEachIndexed { idx, credit ->
+                if (credit.loanAmount.isPositive && credit.durationMonths in 1..360) {
+                    val cleanId = credit.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").ifBlank { "credit_restored_$idx" }
+                    restoredCreditIds.add(cleanId)
+                    val ref = userRef.collection("credits").document(cleanId)
+                    allOperations.add(BatchOp.SetOp(ref, buildSavedCreditPayload(uid, credit)))
+                }
+            }
+
             // Collect stale documents to remove into the same unified batch list
             staleTxIdsToDelete.forEach { oldId ->
                 val cleanOld = oldId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
@@ -962,6 +1005,12 @@ class MasroufiRepository(private val db: FirebaseFirestore) : MasroufiDataSource
                 val cleanOld = oldId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
                 if (cleanOld.isNotBlank() && cleanOld !in restoredEnvelopeIds && envelopes.isNotEmpty()) {
                     allOperations.add(BatchOp.DeleteOp(userRef.collection("envelopes").document(cleanOld)))
+                }
+            }
+            staleSavedCreditIdsToDelete.forEach { oldId ->
+                val cleanOld = oldId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                if (cleanOld.isNotBlank() && cleanOld !in restoredCreditIds) {
+                    allOperations.add(BatchOp.DeleteOp(userRef.collection("credits").document(cleanOld)))
                 }
             }
 

@@ -36,6 +36,10 @@ object PlatformCloudBridge {
 
     fun resolveWebClientId(context: Context): String = ""
 
+    fun onAppStartRestoreAndSync(context: Context, scope: CoroutineScope) {
+        // Pure FOSS build: no cloud auth or Android Restore Credentials.
+    }
+
     @Composable
     fun CloudAuthGateScreen(
         onAuthSuccess: () -> Unit,

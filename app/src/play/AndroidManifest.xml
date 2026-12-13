@@ -1,5 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Phase 7C: Play distribution manifest overlay. Firebase/ML Kit components merge only into `play`. -->
-    <application />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      Phase 7C + 2027 Phase 3 (Zero-Tap Sign-In Restoration):
+      Play distribution manifest overlay.
+      - Firebase/ML Kit/Credential Manager components merge only into `play`.
+      - Enables android:allowBackup="true" + MasroufiBackupAgent strictly on Play so Android
+        Restore Credentials can silently re-authenticate users after device migration.
+      - data_extraction_rules.xml and backup_rules.xml continue excluding ALL app data domains
+        (databases, sharedpref, files, external, root) so encrypted SQLCipher DBs and SecureStore
+        keys are NEVER copied to cloud backups.
+      - The `foss` flavor does NOT include this overlay and remains strictly allowBackup="false".
+    -->
+    <application
+        android:allowBackup="true"
+        android:backupAgent="com.example.MasroufiBackupAgent"
+        tools:replace="android:allowBackup" />
 </manifest>

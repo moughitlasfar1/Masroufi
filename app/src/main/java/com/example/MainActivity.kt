@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -111,6 +112,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -162,6 +164,7 @@ import com.example.ui.theme.AccentEmerald
 import com.example.ui.theme.AccentSkyBlue
 import com.example.ui.theme.ExpressiveAmbientBackground
 import com.example.ui.theme.ExpressiveGlassBottomDock
+import com.example.ui.theme.ExpressiveGlassNavigationRail
 import com.example.ui.theme.ExpressiveMotion
 import com.example.ui.theme.MasroufiTheme
 import com.example.ui.theme.VyxelOnPeriwinkle
@@ -238,6 +241,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PlatformIntegrityBridge.initialize(this, intent)
+        PlatformCloudBridge.onAppStartRestoreAndSync(applicationContext, lifecycleScope)
         runCatching { enableEdgeToEdge() }
         runCatching {
             AppSecurityManager.applyWindowFlagSecure(this, AppSecurityManager.isFlagSecureEnabled(this))
@@ -1062,104 +1066,126 @@ fun MainFeatureScreen(
                 accentPalette = state.customPrefs.accentPalette,
                 isDarkTheme = state.profile.isDarkTheme
             ) {
-                Scaffold(
-                    containerColor = Color.Transparent,
-                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                    topBar = {
-                        DashboardHeader(
-                            language = state.profile.language,
-                            isDarkTheme = state.profile.isDarkTheme,
-                            hideAmounts = state.hideAmounts,
-                            isSyncing = state.isSyncing,
-                            isOfflineMode = isLocalMode || state.isOfflineMode,
-                            accentPalette = state.customPrefs.accentPalette,
-                            startIso = state.activeWindow.startIso,
-                            endIso = state.activeWindow.endIso,
-                            onTogglePrivacy = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                togglePrivacyMask()
-                            },
-                            onOpenSettings = { activeSheet = ActiveSheet.Settings },
-                            onOpenCreditSimulator = { showCreditSimulator = true },
-                            onShiftCycle = { delta -> viewModel.shiftCycle(delta) }
-                        )
-                    },
-                    bottomBar = {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            MoonshineAnswerOverlayCard(
-                                queryResult = activeBudgetQueryAnswer,
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useNavigationRail = maxWidth >= 600.dp
+                    val tabs = listOf(
+                        Triple("vue", strings.navVue, Icons.Default.Home),
+                        Triple("semaine", strings.navSemaine, Icons.Default.BarChart),
+                        Triple("categories", strings.navCat, Icons.Default.PieChart),
+                        Triple("historique", strings.navHist, Icons.Default.History)
+                    )
+                    val onSelectMainTab: (Int, String) -> Unit = { pageIdx, _ ->
+                        scope.launch {
+                            pagerState.animateScrollToPage(
+                                page = pageIdx,
+                                animationSpec = ExpressiveMotion.snappySpring()
+                            )
+                        }
+                    }
+
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                        topBar = {
+                            DashboardHeader(
+                                language = state.profile.language,
                                 isDarkTheme = state.profile.isDarkTheme,
-                                onReplayAudio = { q ->
-                                    moonshineController.speakAnswer(
-                                        text = q.spokenAnswer,
-                                        language = state.profile.language,
-                                        hideAmounts = state.hideAmounts
+                                hideAmounts = state.hideAmounts,
+                                isSyncing = state.isSyncing,
+                                isOfflineMode = isLocalMode || state.isOfflineMode,
+                                accentPalette = state.customPrefs.accentPalette,
+                                startIso = state.activeWindow.startIso,
+                                endIso = state.activeWindow.endIso,
+                                onTogglePrivacy = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    togglePrivacyMask()
+                                },
+                                onOpenSettings = { activeSheet = ActiveSheet.Settings },
+                                onOpenCreditSimulator = { showCreditSimulator = true },
+                                onShiftCycle = { delta -> viewModel.shiftCycle(delta) }
+                            )
+                        },
+                        bottomBar = {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                MoonshineAnswerOverlayCard(
+                                    queryResult = activeBudgetQueryAnswer,
+                                    isDarkTheme = state.profile.isDarkTheme,
+                                    onReplayAudio = { q ->
+                                        moonshineController.speakAnswer(
+                                            text = q.spokenAnswer,
+                                            language = state.profile.language,
+                                            hideAmounts = state.hideAmounts
+                                        )
+                                    },
+                                    onDismiss = { activeBudgetQueryAnswer = null }
+                                )
+                                MoonshineWalkieTalkieHud(
+                                    visible = isMoonshineListening,
+                                    state = state,
+                                    liveTranscript = moonshineLiveTranscript,
+                                    waveformLevels = moonshineWaveformLevels,
+                                    isUsingOnDeviceRecognizer = isVoiceOnDevice,
+                                    onTranscriptChange = { moonshineController.updateTranscriptManual(it) },
+                                    onCommit = { commitMoonshineWalkieTalkie() },
+                                    onCancel = { moonshineController.cancelListening() }
+                                )
+                                if (!useNavigationRail) {
+                                    ExpressiveGlassBottomDock(
+                                        tabs = tabs,
+                                        activeTabKey = activeTab,
+                                        onSelectTab = onSelectMainTab
+                                    )
+                                }
+                            }
+                        },
+                        floatingActionButton = {
+                            MoonshineWalkieTalkieFab(
+                                addLabel = strings.btnAddAction,
+                                isListening = isMoonshineListening,
+                                isDarkTheme = state.profile.isDarkTheme,
+                                onQuickTapAdd = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeSheet = ActiveSheet.AddOrEditTransaction(
+                                        existingTx = null,
+                                        initialType = "expense",
+                                        autoLaunchVoice = false
                                     )
                                 },
-                                onDismiss = { activeBudgetQueryAnswer = null }
-                            )
-                            MoonshineWalkieTalkieHud(
-                                visible = isMoonshineListening,
-                                state = state,
-                                liveTranscript = moonshineLiveTranscript,
-                                waveformLevels = moonshineWaveformLevels,
-                                isUsingOnDeviceRecognizer = isVoiceOnDevice,
-                                onTranscriptChange = { moonshineController.updateTranscriptManual(it) },
-                                onCommit = { commitMoonshineWalkieTalkie() },
-                                onCancel = { moonshineController.cancelListening() }
-                            )
-                            val tabs = listOf(
-                                Triple("vue", strings.navVue, Icons.Default.Home),
-                                Triple("semaine", strings.navSemaine, Icons.Default.BarChart),
-                                Triple("categories", strings.navCat, Icons.Default.PieChart),
-                                Triple("historique", strings.navHist, Icons.Default.History)
-                            )
-                            ExpressiveGlassBottomDock(
-                                tabs = tabs,
-                                activeTabKey = activeTab,
-                                onSelectTab = { pageIdx, _ ->
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(
-                                            page = pageIdx,
-                                            animationSpec = ExpressiveMotion.snappySpring()
-                                        )
-                                    }
+                                onStartWalkieTalkie = {
+                                    startMoonshineWalkieTalkie()
+                                },
+                                onStopAndCommitWalkieTalkie = {
+                                    commitMoonshineWalkieTalkie()
                                 }
                             )
                         }
-                    },
-                    floatingActionButton = {
-                        MoonshineWalkieTalkieFab(
-                            addLabel = strings.btnAddAction,
-                            isListening = isMoonshineListening,
-                            isDarkTheme = state.profile.isDarkTheme,
-                            onQuickTapAdd = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                activeSheet = ActiveSheet.AddOrEditTransaction(
-                                    existingTx = null,
-                                    initialType = "expense",
-                                    autoLaunchVoice = false
+                    ) { innerPadding ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            if (useNavigationRail) {
+                                ExpressiveGlassNavigationRail(
+                                    tabs = tabs,
+                                    activeTabKey = activeTab,
+                                    onSelectTab = onSelectMainTab
                                 )
-                            },
-                            onStartWalkieTalkie = {
-                                startMoonshineWalkieTalkie()
-                            },
-                            onStopAndCommitWalkieTalkie = {
-                                commitMoonshineWalkieTalkie()
                             }
-                        )
-                    }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        Column(modifier = Modifier.widthIn(max = 620.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                Column(
+                                    modifier = Modifier.widthIn(
+                                        max = if (useNavigationRail) 840.dp else 620.dp
+                                    )
+                                ) {
                             if (BuildConfig.DEBUG) {
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
@@ -1639,6 +1665,8 @@ fun MainFeatureScreen(
                             }
                         }
                     }
+                }
+            }
                 }
             }
 

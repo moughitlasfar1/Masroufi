@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1183,6 +1184,131 @@ fun ExpressiveGlassBottomDock(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Phase 4 (2027 API 37 / Large-Screen Readiness):
+ * Vertical glass navigation rail rendered automatically on screens >= 600dp wide
+ * (tablets, unfolded foldables, and wide multi-window panes), matching Masroufi's
+ * glass dock aesthetic, RTL layout direction, and 48dp+ touch target guarantees.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ExpressiveGlassNavigationRail(
+    tabs: List<Triple<String, String, ImageVector>>,
+    activeTabKey: String,
+    onSelectTab: (Int, String) -> Unit,
+    onLongPressTab: (String) -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val hasWallpaper = LocalHasBackgroundWallpaper.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
+    val railFill = if (isDark) Color(0xFF13161D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
+    val rimTop = if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f)
+    val rimBottom = if (isDark) Color(0xFF252A36) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val haptics = LocalHapticFeedback.current
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 12.dp, top = 10.dp, bottom = 14.dp, end = 6.dp)
+            .testTag("expressive_glass_navigation_rail"),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(88.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .then(
+                    if (hasWallpaper) {
+                        Modifier.liquidGlassDock(
+                            cornerRadius = 28.dp,
+                            isDark = isDark,
+                            accentColor = primaryColor
+                        )
+                    } else {
+                        Modifier
+                            .background(railFill)
+                            .border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
+                                shape = RoundedCornerShape(28.dp)
+                            )
+                    }
+                )
+                .padding(horizontal = 8.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            tabs.forEachIndexed { idx, (key, label, icon) ->
+                val isSelected = activeTabKey == key
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "rail_label_color_$key"
+                )
+                val triggerSelect: () -> Unit = {
+                    if (!isSelected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    onSelectTab(idx, key)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .combinedClickable(
+                            onClick = triggerSelect,
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onLongPressTab(key)
+                            }
+                        )
+                        .padding(vertical = 4.dp)
+                        .testTag("nav_tab_$key"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(56.dp)
+                            .height(34.dp)
+                            .then(
+                                if (isSelected) {
+                                    Modifier
+                                        .shadow(6.dp, CircleShape)
+                                        .clip(CircleShape)
+                                        .background(primaryColor)
+                                } else {
+                                    Modifier.clip(CircleShape)
+                                }
+                            )
+                            .testTag("nav_icon_$key"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = if (isSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                        color = labelColor
+                    )
                 }
             }
         }

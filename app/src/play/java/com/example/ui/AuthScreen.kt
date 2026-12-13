@@ -68,7 +68,9 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.example.platform.PlatformIntegrityBridge
+import com.example.platform.RestoreCredentialManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -118,6 +120,9 @@ fun attemptAutoSignIn(
                 }
                 val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
                 Firebase.auth.signInWithCredential(authCredential).await()
+                scope.launch(Dispatchers.IO) {
+                    RestoreCredentialManager.ensureRestoreKeyCreatedIfSignedIn(context.applicationContext)
+                }
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -191,6 +196,9 @@ fun onGoogleSignInClicked(
                 // SEC-02: Complete PIN recovery only after interactive Google re-authentication succeeds
                 AppSecurityManager.completePinRecoveryAfterInteractiveSignIn(context)
                 setLocalModeEnabled(context, false)
+                scope.launch(Dispatchers.IO) {
+                    RestoreCredentialManager.ensureRestoreKeyCreatedIfSignedIn(context.applicationContext)
+                }
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type")
@@ -216,17 +224,22 @@ fun signOutUser(
     clearLocalCache: Boolean = AppSecurityManager.isClearCacheOnSignOutEnabled(context),
     isPinRecovery: Boolean = false
 ) {
-    val credentialManager = CredentialManager.create(context)
+    val appContext = context.applicationContext
     AppSecurityManager.clearSensitiveClipboard(context)
     setLocalModeEnabled(context, false)
     if (isPinRecovery) {
         AppSecurityManager.beginPinRecoverySignOut(context)
     }
-    Firebase.auth.signOut()
     scope.launch {
+        // Capture current ID token before signing out so server-side restore key revocation is authenticated.
+        val idTokenBeforeSignOut = runCatching {
+            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()
+        Firebase.auth.signOut()
+
         if (clearLocalCache || isPinRecovery) {
             runCatching {
-                val dbId = context.applicationContext.getString(R.string.firestore_database_id)
+                val dbId = appContext.getString(R.string.firestore_database_id)
                 val db = FirebaseFirestore.getInstance(dbId)
                 db.terminate().await()
                 db.clearPersistence().await()
@@ -237,7 +250,12 @@ fun signOutUser(
             }
         }
         try {
-            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            // Phase 3 (2027 Zero-Tap Sign-In): Dual Credential Manager clear (active session + Restore Credential),
+            // delete noBackupFilesDir markers, and best-effort server-side deactivation.
+            RestoreCredentialManager.clearRestoreCredentialOnSignOut(
+                context = appContext,
+                idTokenBeforeSignOut = idTokenBeforeSignOut
+            )
         } catch (e: Exception) {
             if (com.example.BuildConfig.DEBUG) {
                 Log.e("Auth", "Failed to clear credential state", e)

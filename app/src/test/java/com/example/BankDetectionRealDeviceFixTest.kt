@@ -177,7 +177,7 @@ class BankDetectionRealDeviceFixTest {
 
     @Test
     fun `extractIndividualMessages reads EXTRA_BIG_TEXT, EXTRA_SUB_TEXT, and EXTRA_TEXT_LINES safely`() {
-        val now = 1_795_090_000_000L
+        val now = System.currentTimeMillis() - 60_000L
 
         // Case 1: Truncated EXTRA_TEXT + full EXTRA_BIG_TEXT + EXTRA_SUB_TEXT
         val bigTextMsgs = BankDetectionStore.extractIndividualMessages(
