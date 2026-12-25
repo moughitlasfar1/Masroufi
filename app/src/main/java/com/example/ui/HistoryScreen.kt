@@ -85,6 +85,10 @@ import com.example.ui.theme.distinctEnvelopeColor
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticIncomeColor
 import com.example.ui.theme.semanticTransferColor
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import com.example.ui.theme.subtleBorderColor
+import com.example.ui.theme.tabular
 import com.masroufi.core.Money
 import com.masroufi.core.sumMoney
 import kotlin.math.roundToInt
@@ -155,145 +159,196 @@ fun HistoryScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "history_top_header") {
-                Row(
+                val isDark = state.profile.isDarkTheme
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.historyTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = PayCycleEngine.formatCycleRangeFriendly(
-                                state.activeWindow.startIso,
-                                state.activeWindow.endIso,
-                                lang
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val importBtnLabel = remember(lang) {
-                            com.masroufi.importer.domain.ImporterStrings.forLang(lang).importStatementBtn
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onOpenStatementImport() }
-                                .testTag("history_import_statement_btn")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.FileUpload,
-                                    contentDescription = importBtnLabel,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = importBtnLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = strings.historyTitle,
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("history_title_text")
+                            )
+                            Text(
+                                text = PayCycleEngine.formatCycleRangeFriendly(
+                                    state.activeWindow.startIso,
+                                    state.activeWindow.endIso,
+                                    lang
+                                ),
+                                style = MaterialTheme.typography.bodySmall.tabular,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = if (searchExpanded || hasActiveFilter) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (searchExpanded || hasActiveFilter) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.outlineVariant
-                                }
-                            ),
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { searchExpanded = !searchExpanded }
-                                .testTag("history_search_toggle_btn")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            val importBtnLabel = remember(lang) {
+                                com.masroufi.importer.domain.ImporterStrings.forLang(lang).importStatementBtn
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, subtleBorderColor(isDark)),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onOpenStatementImport() }
+                                    .testTag("history_import_statement_btn")
                             ) {
-                                Icon(
-                                    imageVector = if (hasActiveFilter) Icons.Default.FilterList else Icons.Default.Search,
-                                    contentDescription = strings.searchHint,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "${state.filteredHistory.size} op.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FileUpload,
+                                        contentDescription = importBtnLabel,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = importBtnLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = CircleShape,
+                                color = if (searchExpanded || hasActiveFilter) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (searchExpanded || hasActiveFilter) {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                    } else {
+                                        subtleBorderColor(isDark)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { searchExpanded = !searchExpanded }
+                                    .testTag("history_search_toggle_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterList,
+                                        contentDescription = strings.searchHint,
+                                        tint = if (searchExpanded || hasActiveFilter) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "${state.filteredHistory.size} op.",
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        color = if (searchExpanded || hasActiveFilter) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                AnimatedVisibility(visible = searchExpanded) {
-                    ExpressiveGlassSurface(
-                        shape = RoundedCornerShape(22.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    // Always-visible high-contrast search bar (Level-2 surface with crisp foreground & icon)
+                    OutlinedTextField(
+                        value = state.filterState.searchQuery,
+                        onValueChange = { q -> onUpdateFilter { it.copy(searchQuery = q) } },
+                        placeholder = {
+                            Text(
+                                text = strings.searchHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = strings.searchHint,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        trailingIcon = {
+                            if (state.filterState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onUpdateFilter { it.copy(searchQuery = "") } }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.closeDesc,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = subtleBorderColor(isDark),
+                            cursorColor = MaterialTheme.colorScheme.primary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp)
-                            .testTag("history_thumb_filter_bar")
-                    ) {
-                        Column(
+                            .testTag("history_search_input")
+                    )
+
+                    AnimatedVisibility(visible = searchExpanded) {
+                        ExpressiveGlassSurface(
+                            shape = RoundedCornerShape(20.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .testTag("history_thumb_filter_bar")
                         ) {
-                            OutlinedTextField(
-                                value = state.filterState.searchQuery,
-                                onValueChange = { q -> onUpdateFilter { it.copy(searchQuery = q) } },
-                                placeholder = { Text(strings.searchHint, fontSize = 12.sp, maxLines = 1) },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                                },
-                                trailingIcon = {
-                                    if (state.filterState.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { onUpdateFilter { it.copy(searchQuery = "") } }) {
-                                            Icon(Icons.Default.Close, contentDescription = strings.closeDesc, modifier = Modifier.size(18.dp))
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(16.dp),
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("history_search_input")
-                            )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
 
                             Row(
                                 modifier = Modifier
@@ -412,6 +467,7 @@ fun HistoryScreen(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -614,94 +670,123 @@ fun HistoryScreen(
                 val isDark = state.profile.isDarkTheme
                 val incColor = semanticIncomeColor(isDark)
                 val expColor = semanticExpenseColor(isDark)
-                val isDayExpanded = hasActiveFilter || expandedDayGroupKey == dayIso
+                val totalLabel = if (hide) {
+                    "•••• $cur"
+                } else if (dayExpenses.isPositive && dayIncomes == Money.ZERO) {
+                    "-${PayCycleEngine.formatDh(dayExpenses)} $cur"
+                } else if (!dayNet.isNegative) {
+                    "+${PayCycleEngine.formatDh(dayNet)} $cur"
+                } else {
+                    "-${PayCycleEngine.formatDh(dayNet.abs())} $cur"
+                }
+                val totalColor = if (dayNet.isPositive && dayExpenses == Money.ZERO) incColor else expColor
+                val isSmallDayGroup = dayTxs.size <= 3
+                val isDayExpanded = isSmallDayGroup || hasActiveFilter || expandedDayGroupKey == dayIso
+
                 item(key = "day_header_$dayIso") {
-                    val chevronRot by animateFloatAsState(
-                        targetValue = if (isDayExpanded) 180f else 0f,
-                        label = "day_chevron_$dayIso"
-                    )
-                    ExpressiveGlassSurface(
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = if (isDayExpanded) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        accentBorderColor = if (isDayExpanded) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                expandedDayGroupKey = if (expandedDayGroupKey == dayIso) null else dayIso
-                            }
-                            .testTag("history_day_header_$dayIso")
-                    ) {
+                    if (isSmallDayGroup) {
+                        // Clean flat date header directly above 1–3 operations (no collapsed accordion clutter)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .testTag("history_day_header_$dayIso"),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            Text(
+                                text = PayCycleEngine.formatFriendlyDate(dayIso, lang, todayIso),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = totalLabel,
+                                style = MaterialTheme.typography.labelLarge.tabular,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = totalColor,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("history_day_total_$dayIso")
+                            )
+                        }
+                    } else {
+                        val chevronRot by animateFloatAsState(
+                            targetValue = if (isDayExpanded) 180f else 0f,
+                            label = "day_chevron_$dayIso"
+                        )
+                        ExpressiveGlassSurface(
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = if (isDayExpanded) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    expandedDayGroupKey = if (expandedDayGroupKey == dayIso) null else dayIso
+                                }
+                                .testTag("history_day_header_$dayIso")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = PayCycleEngine.formatFriendlyDate(dayIso, lang, todayIso),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (isDayExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = "${dayTxs.size} op.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        text = PayCycleEngine.formatFriendlyDate(dayIso, lang, todayIso),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest
+                                    ) {
+                                        Text(
+                                            text = "${dayTxs.size} op.",
+                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = totalLabel,
+                                        style = MaterialTheme.typography.labelLarge.tabular,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = totalColor,
+                                        modifier = Modifier.testTag("history_day_total_$dayIso")
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.ExpandMore,
+                                        contentDescription = PayCycleEngine.formatFriendlyDate(dayIso, lang, todayIso),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .rotate(chevronRot)
                                     )
                                 }
-                            }
-                            val totalLabel = if (hide) {
-                                "•••• $cur"
-                            } else if (dayExpenses.isPositive && dayIncomes == Money.ZERO) {
-                                "-${PayCycleEngine.formatDh(dayExpenses)} $cur"
-                            } else if (!dayNet.isNegative) {
-                                "+${PayCycleEngine.formatDh(dayNet)} $cur"
-                            } else {
-                                "-${PayCycleEngine.formatDh(dayNet.abs())} $cur"
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = totalLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (dayNet.isPositive && dayExpenses == Money.ZERO) incColor else expColor,
-                                    modifier = Modifier.testTag("history_day_total_$dayIso")
-                                )
-                                Icon(
-                                    imageVector = Icons.Default.ExpandMore,
-                                    contentDescription = PayCycleEngine.formatFriendlyDate(dayIso, lang, todayIso),
-                                    tint = if (isDayExpanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .rotate(chevronRot)
-                                )
                             }
                         }
                     }
@@ -738,10 +823,6 @@ fun HistoryScreen(
                         )
                     }
                 }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(88.dp))
             }
         }
     }

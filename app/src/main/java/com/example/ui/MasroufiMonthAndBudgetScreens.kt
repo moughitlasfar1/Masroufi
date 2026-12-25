@@ -112,6 +112,17 @@ import com.example.ui.theme.distinctAccountColor
 import com.example.ui.theme.distinctEnvelopeColor
 import com.example.ui.theme.semanticExpenseColor
 import com.example.ui.theme.semanticIncomeColor
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.PathEffect
+import com.example.domain.RecurringOccurrence
+import com.example.domain.RecurringRuleItem
+import com.example.ui.dashboard.UpcomingRecurringCard
+import com.example.ui.theme.subtleBorderColor
+import com.example.ui.theme.tabular
 import com.masroufi.core.Money
 import java.math.BigDecimal
 
@@ -881,15 +892,14 @@ fun MonthScreen(
         }
 
         item {
-            Spacer(modifier = Modifier.height(88.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }
 
 /**
- * Phase 4 & Phase 5: Plan Tab (`BudgetAndDaretScreen`)
- * - Combines Envelopes, Accounts & Presets (moved off Home in Phase 2), Smart Reminders, Goals & Bills.
- * - Daret and Sellef only show when `moreFeaturesEnabled` is true (Phase 5).
+ * Plan Tab (`BudgetAndDaretScreen`):
+ * Organized into 3 clean sections: Budget & Comptes, Engagements (with Récurrence), and Outils Maroc.
  */
 @Composable
 fun BudgetAndDaretScreen(
@@ -922,7 +932,10 @@ fun BudgetAndDaretScreen(
     activeAnnualBillsCount: Int = 0,
     onOpenAnnualBills: () -> Unit = {},
     onOpenZakatTracker: () -> Unit = {},
-    onShareCard: (ShareCardPayload) -> Unit = {}
+    onShareCard: (ShareCardPayload) -> Unit = {},
+    onOpenRecurringRuleEditor: (RecurringRuleItem?) -> Unit = {},
+    onPostRecurringOccurrence: (RecurringOccurrence) -> Unit = {},
+    onSkipRecurringOccurrence: (RecurringOccurrence) -> Unit = {}
 ) {
     val cur = state.customPrefs.currencySymbol.ifBlank { "DH" }
     val hide = state.hideAmounts
@@ -946,7 +959,7 @@ fun BudgetAndDaretScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("budget_screen"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 0. Always-Visible Compact Cycle & Liquidity Strip (Tesler's Law: scannable KPIs without clutter)
@@ -1046,6 +1059,18 @@ fun BudgetAndDaretScreen(
                     )
                 }
             }
+        }
+
+        // SECTION 1: Budget & Comptes
+        item(key = "plan_section_budget_accounts") {
+            PlanGroupHeader(
+                title = when (lang) {
+                    "ar", "darija" -> "الميزانية والحسابات"
+                    "en" -> "Budget & Accounts"
+                    else -> "Budget & Comptes"
+                },
+                testTag = "plan_section_budget_accounts"
+            )
         }
 
         // 1. Categories & Envelopes Accordion (with nested Tap-to-Expand per Category!)
@@ -1325,16 +1350,13 @@ fun BudgetAndDaretScreen(
                             isDark
                         )
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            color = if (isDark) Color(0xFF14171E) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (isDark) Color(0xFF232834) else MaterialTheme.colorScheme.outlineVariant
-                            ),
+                            border = BorderStroke(1.dp, subtleBorderColor(isDark)),
                             modifier = Modifier
-                                .width(140.dp)
-                                .clip(RoundedCornerShape(24.dp))
+                                .widthIn(min = 148.dp, max = 184.dp)
+                                .clip(RoundedCornerShape(20.dp))
                                 .clickable { onOpenAccountModal(accWithBal.account) }
                                 .testTag("account_card_${accWithBal.account.id}")
                         ) {
@@ -1347,10 +1369,9 @@ fun BudgetAndDaretScreen(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(44.dp)
                                         .clip(RoundedCornerShape(14.dp))
-                                        .background(accent.copy(alpha = 0.14f))
-                                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp)),
+                                        .background(accent.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -1363,14 +1384,14 @@ fun BudgetAndDaretScreen(
                                 Text(
                                     text = accWithBal.account.name,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = if (isDark) VyxelPillDark else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     contentColor = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -1380,11 +1401,11 @@ fun BudgetAndDaretScreen(
                                     ) {
                                         Text(
                                             text = "${fmt(accWithBal.currentBalance)} $cur",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelLarge.tabular,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -1395,255 +1416,191 @@ fun BudgetAndDaretScreen(
             }
         }
 
-        // 3. Moroccan Financial Tools Accordion (Credit Simulator, Annual Bills / Vignette, Zakat & Hawl)
-        item(key = "plan_moroccan_tools") {
-            val creditStrings = remember(lang) {
-                com.masroufi.credit.domain.CreditStrings.forLang(lang)
-            }
-            val fiscalStrings = remember(lang) {
-                com.masroufi.fiscal.domain.FiscalStrings.forLang(lang)
-            }
-            val activeToolsCount = savedCreditsCount + activeAnnualBillsCount
+        // 2b. 1-Tap Quick Presets Accordion (grouped in Budget & Comptes)
+        item(key = "plan_presets") {
             ExpressiveAccordionCard(
-                title = when (lang) {
-                    "darija" -> "أدوات مالية د المغرب"
-                    "ar" -> "أدوات مالية مغربية"
-                    "en" -> "Morocco Finance Tools"
-                    else -> "Outils Maroc"
+                title = strings.quickPresetsTitle,
+                subtitle = when (lang) {
+                    "darija" -> "مصاريف سريعة بضغطة وحدة"
+                    "ar" -> "مصاريف سريعة بضغطة واحدة"
+                    "en" -> "1-tap frequent expenses"
+                    else -> "Dépenses fréquentes en 1 tap"
                 },
-                subtitle = "BCP • Vignette • Zakat",
-                summaryBadge = if (activeToolsCount > 0) "$activeToolsCount" else "3",
-                summaryBadgeColor = AccentEmerald,
-                icon = Icons.Default.Calculate,
+                summaryBadge = "${state.presets.size}",
+                summaryBadgeColor = MaterialTheme.colorScheme.primary,
+                icon = Icons.Default.Bolt,
                 accentColor = MaterialTheme.colorScheme.primary,
-                isExpanded = expandedPlanSection == "moroccan_tools",
-                onToggle = { togglePlanSection("moroccan_tools") },
-                headerTestTag = "accordion_plan_tools"
+                isExpanded = expandedPlanSection == "presets",
+                onToggle = { togglePlanSection("presets") },
+                headerTestTag = "accordion_plan_presets",
+                modifier = Modifier.testTag("plan_presets_card")
             ) {
-                ExpressiveGlassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = { onOpenCreditSimulator() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tools_credit_simulator_card")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
-                    Row(
+                    Surface(
+                        shape = CircleShape,
+                        color = if (editPresetsMode) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(CircleShape)
+                            .clickable { editPresetsMode = !editPresetsMode }
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = creditStrings.toolCardTitle,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(22.dp)
+                            Text(
+                                text = if (editPresetsMode) strings.doneBtn else strings.editBtn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (editPresetsMode) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
                             )
                         }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 40.dp)
+                            .clip(CircleShape)
+                            .clickable { onAddPresetModal(null) }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = strings.addPresetBtn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.presets.forEach { preset ->
+                        ExpressiveGlassSurface(
+                            shape = CircleShape,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            onClick = {
+                                if (editPresetsMode) {
+                                    onAddPresetModal(preset)
+                                } else {
+                                    onQuickPresetTap(preset)
+                                }
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("preset_${preset.id}")
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
+                                if (editPresetsMode) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit preset",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                                 Text(
-                                    text = creditStrings.toolCardTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    text = preset.name,
+                                    style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = false
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
                                 ) {
                                     Text(
-                                        text = if (savedCreditsCount > 0) "$savedCreditsCount" else "BCP",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        text = "-${fmt(preset.amount)} $cur",
+                                        style = MaterialTheme.typography.labelSmall.tabular,
+                                        color = expColor,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                                if (editPresetsMode) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Delete preset",
+                                        tint = AccentCoral,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable { onDeletePreset(preset.id) }
                                     )
                                 }
                             }
-                            Text(
-                                text = creditStrings.toolCardSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenCreditSimulator,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("tools_credit_simulator_open_button")
-                        ) {
-                            Text(
-                                text = creditStrings.toolCardCta,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }
+            }
+        }
 
-                ExpressiveGlassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = { onOpenAnnualBills() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tools_annual_bills_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Event,
-                                contentDescription = fiscalStrings.annualBillsCardTitle,
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = fiscalStrings.annualBillsCardTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (activeAnnualBillsCount > 0) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = AccentEmerald.copy(alpha = 0.16f)
-                                    ) {
-                                        Text(
-                                            text = "$activeAnnualBillsCount",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AccentEmerald,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = fiscalStrings.annualBillsCardSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenAnnualBills,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("tools_annual_bills_open_button")
-                        ) {
-                            Text(
-                                text = fiscalStrings.annualBillsCardCta,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+        // SECTION 2: Engagements (Objectifs & Factures, Récurrence, Rappels)
+        item(key = "plan_section_engagements") {
+            PlanGroupHeader(
+                title = when (lang) {
+                    "ar", "darija" -> "الالتزامات"
+                    "en" -> "Commitments"
+                    else -> "Engagements"
+                },
+                testTag = "plan_section_engagements"
+            )
+        }
 
-                ExpressiveGlassSurface(
-                    shape = RoundedCornerShape(20.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = { onOpenZakatTracker() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("tools_zakat_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(AccentEmerald.copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Savings,
-                                contentDescription = fiscalStrings.zakatCardTitle,
-                                tint = AccentEmerald,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = fiscalStrings.zakatCardTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = fiscalStrings.zakatCardSubtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilledTonalButton(
-                            onClick = onOpenZakatTracker,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("tools_zakat_open_button")
-                        ) {
-                            Text(
-                                text = fiscalStrings.zakatCardCta,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+        // 3. Recurring Rules Accordion (moved off Accueil into Plan -> Engagements)
+        item(key = "plan_recurring") {
+            val activeRulesCount = state.recurringRules.count { !it.isPaused }
+            val dueCount = state.dueRecurringOccurrences.size
+            ExpressiveAccordionCard(
+                title = when (lang) {
+                    "ar" -> "القواعد المتكررة"
+                    "darija" -> "التزامات متكررة"
+                    "en" -> "Recurring rules"
+                    else -> "Récurrence"
+                },
+                subtitle = when (lang) {
+                    "ar", "darija" -> "$activeRulesCount نشطة · $dueCount مستحقة"
+                    "en" -> "$activeRulesCount active · $dueCount due"
+                    else -> "$activeRulesCount actives · $dueCount à valider"
+                },
+                summaryBadge = if (dueCount > 0) "$dueCount" else "$activeRulesCount",
+                summaryBadgeColor = if (dueCount > 0) AccentAmber else MaterialTheme.colorScheme.primary,
+                icon = Icons.Default.Repeat,
+                accentColor = MaterialTheme.colorScheme.primary,
+                isExpanded = expandedPlanSection == "recurring",
+                onToggle = { togglePlanSection("recurring") },
+                headerTestTag = "accordion_plan_recurring",
+                modifier = Modifier.testTag("plan_recurring_card")
+            ) {
+                UpcomingRecurringCard(
+                    dueOccurrences = state.dueRecurringOccurrences,
+                    totalRulesCount = activeRulesCount,
+                    currency = cur,
+                    lang = lang,
+                    isDark = isDark,
+                    hideAmounts = hide,
+                    onPostOccurrence = onPostRecurringOccurrence,
+                    onSkipOccurrence = onSkipRecurringOccurrence,
+                    onAddOrEditRule = onOpenRecurringRuleEditor
+                )
             }
         }
 
@@ -1707,12 +1664,17 @@ fun BudgetAndDaretScreen(
             }
         }
 
-        // 5. Savings Goals & Recurring Bills Accordion
+        // 5. Savings Goals & Recurring Bills Accordion (fixed duplicate "& Factures" typo!)
         item(key = "plan_goals_and_bills") {
             val billTemplates = remember { PayCycleEngine.moroccanBillTemplates() }
+            val goalsAndBillsSub = when (lang) {
+                "ar", "darija" -> "${state.goals.size} أهداف · ${state.bills.size} فواتير"
+                "en" -> "${state.goals.size} goals · ${state.bills.size} bills"
+                else -> "${state.goals.size} objectifs · ${state.bills.size} factures"
+            }
             ExpressiveAccordionCard(
-                title = "${strings.goalsTitle} & ${strings.billsTitle}",
-                subtitle = "${state.goals.size} ${strings.goalsTitle} · ${state.bills.size} ${strings.billsTitle}",
+                title = strings.goalsTitle,
+                subtitle = goalsAndBillsSub,
                 summaryBadge = "${state.goals.size + state.bills.size}",
                 summaryBadgeColor = MaterialTheme.colorScheme.primary,
                 icon = Icons.Default.Savings,
@@ -1890,155 +1852,347 @@ fun BudgetAndDaretScreen(
             }
         }
 
-        // 6. 1-Tap Quick Presets Accordion
-        item(key = "plan_presets") {
-            ExpressiveAccordionCard(
-                title = strings.quickPresetsTitle,
-                subtitle = when (lang) {
-                    "darija" -> "مصاريف سريعة بضغطة وحدة"
-                    "ar" -> "مصاريف سريعة بضغطة واحدة"
-                    "en" -> "1-tap frequent expenses"
-                    else -> "Dépenses fréquentes en 1 tap"
+        // SECTION 3: Outils Maroc (Simulateurs & Fiscalité, Daret, Sellef)
+        item(key = "plan_section_morocco_tools") {
+            PlanGroupHeader(
+                title = when (lang) {
+                    "ar", "darija" -> "أدوات المغرب"
+                    "en" -> "Morocco Tools"
+                    else -> "Outils Maroc"
                 },
-                summaryBadge = "${state.presets.size}",
-                summaryBadgeColor = MaterialTheme.colorScheme.primary,
-                icon = Icons.Default.Bolt,
-                accentColor = MaterialTheme.colorScheme.primary,
-                isExpanded = expandedPlanSection == "presets",
-                onToggle = { togglePlanSection("presets") },
-                headerTestTag = "accordion_plan_presets",
-                modifier = Modifier.testTag("plan_presets_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = if (editPresetsMode) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { editPresetsMode = !editPresetsMode }
-                    ) {
-                        Text(
-                            text = if (editPresetsMode) strings.doneBtn else strings.editBtn,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (editPresetsMode) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { onAddPresetModal(null) }
-                    ) {
-                        Text(
-                            text = strings.addPresetBtn,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                testTag = "plan_section_morocco_tools"
+            )
+        }
 
-                Row(
+        item(key = "plan_moroccan_tools") {
+            val creditStrings = remember(lang) {
+                com.masroufi.credit.domain.CreditStrings.forLang(lang)
+            }
+            val fiscalStrings = remember(lang) {
+                com.masroufi.fiscal.domain.FiscalStrings.forLang(lang)
+            }
+            val activeToolsCount = savedCreditsCount + activeAnnualBillsCount
+            ExpressiveAccordionCard(
+                title = when (lang) {
+                    "darija" -> "محاكاة الكريدي والزكاة"
+                    "ar" -> "محاكاة القروض والزكاة"
+                    "en" -> "Credit, Vignette & Zakat"
+                    else -> "Simulateurs & Fiscalité"
+                },
+                subtitle = "BCP • Vignette • Zakat",
+                summaryBadge = if (activeToolsCount > 0) "$activeToolsCount" else "3",
+                summaryBadgeColor = AccentEmerald,
+                icon = Icons.Default.Calculate,
+                accentColor = MaterialTheme.colorScheme.primary,
+                isExpanded = expandedPlanSection == "moroccan_tools",
+                onToggle = { togglePlanSection("moroccan_tools") },
+                headerTestTag = "accordion_plan_tools"
+            ) {
+                ExpressiveGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onClick = { onOpenCreditSimulator() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .testTag("tools_credit_simulator_card")
                 ) {
-                    state.presets.forEach { preset ->
-                        ExpressiveGlassSurface(
-                            shape = CircleShape,
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            onClick = {
-                                if (editPresetsMode) {
-                                    onAddPresetModal(preset)
-                                } else {
-                                    onQuickPresetTap(preset)
-                                }
-                            },
-                            modifier = Modifier.testTag("preset_${preset.id}")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Calculate,
+                                contentDescription = creditStrings.toolCardTitle,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                if (editPresetsMode) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Edit preset",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
                                 Text(
-                                    text = preset.name,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    text = creditStrings.toolCardTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
                                 ) {
                                     Text(
-                                        text = "-${fmt(preset.amount)} $cur",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = expColor,
+                                        text = if (savedCreditsCount > 0) "$savedCreditsCount" else "BCP",
+                                        style = MaterialTheme.typography.labelSmall.tabular,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
-                                if (editPresetsMode) {
-                                    Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = "Delete preset",
-                                        tint = AccentCoral,
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { onDeletePreset(preset.id) }
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
+                            Text(
+                                text = creditStrings.toolCardSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenCreditSimulator,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("tools_credit_simulator_open_button")
+                        ) {
+                            Text(
+                                text = creditStrings.toolCardCta,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                ExpressiveGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onClick = { onOpenAnnualBills() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tools_annual_bills_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Event,
+                                contentDescription = fiscalStrings.annualBillsCardTitle,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = fiscalStrings.annualBillsCardTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (activeAnnualBillsCount > 0) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = AccentEmerald.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "$activeAnnualBillsCount",
+                                            style = MaterialTheme.typography.labelSmall.tabular,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AccentEmerald,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = fiscalStrings.annualBillsCardSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenAnnualBills,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("tools_annual_bills_open_button")
+                        ) {
+                            Text(
+                                text = fiscalStrings.annualBillsCardCta,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                ExpressiveGlassSurface(
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onClick = { onOpenZakatTracker() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tools_zakat_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(AccentEmerald.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Savings,
+                                contentDescription = fiscalStrings.zakatCardTitle,
+                                tint = AccentEmerald,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = fiscalStrings.zakatCardTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = fiscalStrings.zakatCardSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenZakatTracker,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("tools_zakat_open_button")
+                        ) {
+                            Text(
+                                text = fiscalStrings.zakatCardCta,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
             }
         }
 
-        // 7 & 8. Moroccan Daret & Sellef Accordions (shown when `moreFeaturesEnabled` is true)
+        // Moroccan Daret & Sellef (shown when `moreFeaturesEnabled` is true)
         if (moreFeaturesEnabled) {
             item(key = "plan_daret") {
-                ExpressiveAccordionCard(
-                    title = strings.daretTitle,
-                    subtitle = strings.daretSub,
-                    summaryBadge = "${state.darets.size}",
-                    summaryBadgeColor = MaterialTheme.colorScheme.primary,
-                    icon = Icons.Default.Groups,
-                    accentColor = MaterialTheme.colorScheme.primary,
-                    isExpanded = expandedPlanSection == "daret",
-                    onToggle = { togglePlanSection("daret") },
-                    headerTestTag = "accordion_plan_daret",
-                    modifier = Modifier.testTag("daret_tracker_card")
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                if (state.darets.isEmpty()) {
+                    val activateDaretLabel = when (lang) {
+                        "ar" -> "+ تفعيل دارت (تضامن)"
+                        "darija" -> "+ فعّل دارت جديدة"
+                        "en" -> "+ Activate a Daret"
+                        else -> "+ Activer une Daret"
+                    }
+                    val dashColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 52.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.65f))
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = dashColor,
+                                    cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                                    style = Stroke(
+                                        width = 1.25.dp.toPx(),
+                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                                    )
+                                )
+                            }
+                            .clickable { onOpenNewDaret(null) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .testTag("chip_activate_daret"),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        FilledTonalButton(
-                            onClick = { onOpenNewDaret(null) },
-                            modifier = Modifier.testTag("btn_add_daret")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(strings.daretTitle, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                imageVector = Icons.Default.Groups,
+                                contentDescription = activateDaretLabel,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = activateDaretLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
+                } else {
+                    ExpressiveAccordionCard(
+                        title = strings.daretTitle,
+                        subtitle = strings.daretSub,
+                        summaryBadge = "${state.darets.size}",
+                        summaryBadgeColor = MaterialTheme.colorScheme.primary,
+                        icon = Icons.Default.Groups,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        isExpanded = expandedPlanSection == "daret",
+                        onToggle = { togglePlanSection("daret") },
+                        headerTestTag = "accordion_plan_daret",
+                        modifier = Modifier.testTag("daret_tracker_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            FilledTonalButton(
+                                onClick = { onOpenNewDaret(null) },
+                                modifier = Modifier.testTag("btn_add_daret")
+                            ) {
+                                Icon(imageVector = Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(strings.daretTitle, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
 
-                    state.darets.forEach { daret ->
+                        state.darets.forEach { daret ->
                         val totalMembers = daret.resolvedDaretMembers()
                         val totalPot = daret.amount * totalMembers.toLong()
                         val progress = (daret.extraInt.toFloat() / totalMembers.toFloat()).safeFraction()
@@ -2219,6 +2373,7 @@ fun BudgetAndDaretScreen(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -2418,11 +2573,24 @@ fun BudgetAndDaretScreen(
                 }
             }
         }
-
-        item {
-            Spacer(modifier = Modifier.height(88.dp))
-        }
     }
+}
+
+@Composable
+private fun PlanGroupHeader(
+    title: String,
+    testTag: String
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, start = 4.dp, bottom = 2.dp)
+            .testTag(testTag)
+    )
 }
 
 @Composable

@@ -46,7 +46,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -105,6 +107,12 @@ object ExpressiveMotion {
     fun <T> fluidSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioLowBouncy,
         stiffness = Spring.StiffnessLow
+    )
+
+    /** Calm <250ms adaptive spring used for Home reordering and card entrances. */
+    fun <T> adaptiveSpring() = spring<T>(
+        dampingRatio = 0.8f,
+        stiffness = 400f
     )
 }
 
@@ -424,13 +432,13 @@ fun ExpressiveGlassCard(
         label = "glass_card_scale"
     )
 
-    val borderColor = accentRimColor?.copy(alpha = if (isDark) 0.28f else 0.22f)
-        ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.65f else 0.75f)
+    // Strict 3-level tonal hierarchy: eliminate bright colored outlines, use subtle 1.dp White@6% (dark) / Black@6% (light)
+    val borderColor = subtleBorderColor(isDark)
 
     val hasWallpaper = LocalHasBackgroundWallpaper.current
     val resolvedContainerColor = when {
-        tier == CardTier.GLASS -> containerColor.copy(alpha = if (isDark) 0.88f else 0.92f)
-        hasWallpaper && containerColor.alpha == 1f -> containerColor.copy(alpha = if (isDark) 0.84f else 0.88f)
+        tier == CardTier.GLASS -> containerColor.copy(alpha = if (isDark) 0.90f else 0.94f)
+        hasWallpaper && containerColor.alpha == 1f -> containerColor.copy(alpha = if (isDark) 0.86f else 0.90f)
         else -> containerColor
     }
     val shape = RoundedCornerShape(animatedRadius)
@@ -441,9 +449,9 @@ fun ExpressiveGlassCard(
         contentColor = contentColor,
         tonalElevation = 0.dp,
         shadowElevation = when (tier) {
-            CardTier.GLASS -> 8.dp
+            CardTier.GLASS -> 6.dp
             CardTier.HERO -> 4.dp
-            CardTier.STANDARD -> if (isDark) 2.dp else 1.dp
+            CardTier.STANDARD -> if (isDark) 0.dp else 1.dp
         },
         border = BorderStroke(1.dp, borderColor),
         modifier = modifier
@@ -454,7 +462,7 @@ fun ExpressiveGlassCard(
                     Modifier.glass3d(
                         cornerRadius = animatedRadius,
                         isDark = isDark,
-                        accentRimColor = accentRimColor,
+                        accentRimColor = null,
                         drawOuterShadows = false
                     )
                 } else Modifier
@@ -493,8 +501,7 @@ fun ExpressiveGlassSurface(
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val borderColor = accentBorderColor?.copy(alpha = 0.25f)
-        ?: MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.55f else 0.65f)
+    val borderColor = subtleBorderColor(isDark)
     val haptics = LocalHapticFeedback.current
 
     Surface(
@@ -869,17 +876,70 @@ fun ExpressiveGlassBottomDock(
     activeTabKey: String,
     onSelectTab: (Int, String) -> Unit,
     onLongPressTab: (String) -> Unit = {},
+    onQuickAddTap: (() -> Unit)? = null,
+    onQuickAddLongPress: (() -> Unit)? = null,
+    isVoiceListening: Boolean = false,
+    quickAddContentDescription: String = "Ajouter",
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val hasWallpaper = LocalHasBackgroundWallpaper.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
-    val dockFill = if (isDark) Color(0xFF13161D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
-    val rimTop = if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f)
-    val rimBottom = if (isDark) Color(0xFF252A36) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val dockFill = if (isDark) MasroufiSurfaceContainerDark.copy(alpha = 0.96f) else MasroufiSurfaceContainerLight.copy(alpha = 0.97f)
+    val rimColor = subtleBorderColor(isDark)
     val haptics = LocalHapticFeedback.current
-    val selectedIndex = tabs.indexOfFirst { it.first == activeTabKey }.coerceAtLeast(0)
+    val hasCenterAction = onQuickAddTap != null
+    val splitIndex = tabs.size / 2
+    val selectedTabIndex = tabs.indexOfFirst { it.first == activeTabKey }.coerceAtLeast(0)
+    val selectedSlotIndex = if (hasCenterAction && selectedTabIndex >= splitIndex) selectedTabIndex + 1 else selectedTabIndex
+
+    @Composable
+    fun CenterQuickAddButton(modifier: Modifier = Modifier) {
+        val ctaBg by animateColorAsState(
+            targetValue = if (isVoiceListening) AccentCoral else AccentEmerald,
+            animationSpec = ExpressiveMotion.adaptiveSpring(),
+            label = "dock_center_cta_bg"
+        )
+        val ctaFg = if (isVoiceListening) Color.White else Color(0xFF04261A)
+        val ctaScale by animateFloatAsState(
+            targetValue = if (isVoiceListening) 1.08f else 1f,
+            animationSpec = ExpressiveMotion.adaptiveSpring(),
+            label = "dock_center_cta_scale"
+        )
+        Box(
+            modifier = modifier
+                .size(52.dp)
+                .scale(ctaScale)
+                .shadow(elevation = if (isDark) 6.dp else 4.dp, shape = CircleShape)
+                .clip(CircleShape)
+                .background(ctaBg)
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .combinedClickable(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (isVoiceListening) {
+                            onQuickAddLongPress?.invoke()
+                        } else {
+                            onQuickAddTap?.invoke()
+                        }
+                    },
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onQuickAddLongPress?.invoke()
+                    }
+                )
+                .testTag("dock_quick_add_button"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (isVoiceListening) Icons.Default.Mic else Icons.Default.Add,
+                contentDescription = quickAddContentDescription,
+                tint = ctaFg,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
 
     Box(
         modifier = modifier
@@ -889,7 +949,6 @@ fun ExpressiveGlassBottomDock(
         contentAlignment = Alignment.BottomCenter
     ) {
         if (hasWallpaper) {
-            // LIQUID GLASS DOCK MODE (Active whenever a built-in or custom wallpaper is enabled)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -907,15 +966,14 @@ fun ExpressiveGlassBottomDock(
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp, vertical = 6.dp)
                 ) {
-                    val slotCount = tabs.size.coerceAtLeast(1)
+                    val slotCount = (tabs.size + if (hasCenterAction) 1 else 0).coerceAtLeast(1)
                     val slotWidth = maxWidth / slotCount
                     val indicatorOffset by animateDpAsState(
-                        targetValue = slotWidth * selectedIndex,
-                        animationSpec = ExpressiveMotion.bouncySpring(),
+                        targetValue = slotWidth * selectedSlotIndex,
+                        animationSpec = ExpressiveMotion.adaptiveSpring(),
                         label = "liquid_droplet_offset"
                     )
 
-                    // Soft ambient caustic glow behind the active liquid droplet (blurred on API 31+)
                     Box(
                         modifier = Modifier
                             .offset(x = indicatorOffset)
@@ -930,12 +988,9 @@ fun ExpressiveGlassBottomDock(
                                 }
                             )
                             .clip(CircleShape)
-                            .background(
-                                primaryColor.copy(alpha = if (isDark) 0.34f else 0.22f)
-                            )
+                            .background(primaryColor.copy(alpha = if (isDark) 0.30f else 0.20f))
                     )
 
-                    // Fluid Gliding Liquid Glass Droplet Lens
                     Box(
                         modifier = Modifier
                             .offset(x = indicatorOffset)
@@ -947,9 +1002,9 @@ fun ExpressiveGlassBottomDock(
                                 Brush.verticalGradient(
                                     colors = if (isDark) {
                                         listOf(
-                                            Color.White.copy(alpha = 0.28f),
-                                            primaryColor.copy(alpha = 0.32f),
-                                            Color.White.copy(alpha = 0.12f)
+                                            Color.White.copy(alpha = 0.24f),
+                                            primaryColor.copy(alpha = 0.28f),
+                                            Color.White.copy(alpha = 0.10f)
                                         )
                                     } else {
                                         listOf(
@@ -961,35 +1016,11 @@ fun ExpressiveGlassBottomDock(
                                 )
                             )
                             .border(
-                                width = 1.25.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (isDark) 0.78f else 0.96f),
-                                        primaryColor.copy(alpha = if (isDark) 0.45f else 0.30f),
-                                        Color.White.copy(alpha = if (isDark) 0.28f else 0.70f)
-                                    )
-                                ),
+                                width = 1.dp,
+                                color = Color.White.copy(alpha = if (isDark) 0.32f else 0.72f),
                                 shape = RoundedCornerShape(30.dp)
                             )
-                    ) {
-                        // Top liquid specular glint inside the droplet
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.68f)
-                                .height(10.dp)
-                                .align(Alignment.TopCenter)
-                                .padding(top = 3.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = if (isDark) 0.45f else 0.85f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-                    }
+                    )
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -997,21 +1028,31 @@ fun ExpressiveGlassBottomDock(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         tabs.forEachIndexed { pageIdx, (key, label, icon) ->
+                            if (hasCenterAction && pageIdx == splitIndex) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 58.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CenterQuickAddButton()
+                                }
+                            }
                             val isSelected = activeTabKey == key
                             val iconScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.12f else 1.0f,
-                                animationSpec = ExpressiveMotion.bouncySpring(),
+                                targetValue = if (isSelected) 1.08f else 1.0f,
+                                animationSpec = ExpressiveMotion.adaptiveSpring(),
                                 label = "liquid_icon_scale_$key"
                             )
                             val activeContentColor = if (isDark) Color.White else primaryColor
                             val inactiveContentColor = if (isDark) {
-                                Color.White.copy(alpha = 0.78f)
+                                Color.White.copy(alpha = 0.74f)
                             } else {
-                                Color(0xFF141822).copy(alpha = 0.80f)
+                                Color(0xFF141822).copy(alpha = 0.76f)
                             }
                             val itemTint by animateColorAsState(
                                 targetValue = if (isSelected) activeContentColor else inactiveContentColor,
-                                animationSpec = ExpressiveMotion.snappySpring(),
+                                animationSpec = ExpressiveMotion.adaptiveSpring(),
                                 label = "liquid_tint_$key"
                             )
 
@@ -1050,7 +1091,7 @@ fun ExpressiveGlassBottomDock(
                                         contentDescription = label,
                                         tint = itemTint,
                                         modifier = Modifier
-                                            .size(22.dp)
+                                            .size(21.dp)
                                             .scale(iconScale)
                                     )
                                 }
@@ -1070,25 +1111,16 @@ fun ExpressiveGlassBottomDock(
                 }
             }
         } else {
-            // STANDARD FLOATING GLASS DOCK (No wallpaper active)
             Surface(
                 shape = MasroufiTokens.Shapes.dock,
                 color = dockFill,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 tonalElevation = 0.dp,
-                shadowElevation = 14.dp,
-                border = BorderStroke(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(listOf(rimTop, rimBottom))
-                ),
+                shadowElevation = if (isDark) 10.dp else 8.dp,
+                border = BorderStroke(1.dp, rimColor),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 560.dp)
-                    .glass3d(
-                        cornerRadius = MasroufiTokens.CornerRadius.dock,
-                        isDark = isDark,
-                        drawOuterShadows = true
-                    )
             ) {
                 Row(
                     modifier = Modifier
@@ -1098,15 +1130,25 @@ fun ExpressiveGlassBottomDock(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     tabs.forEachIndexed { pageIdx, (key, label, icon) ->
+                        if (hasCenterAction && pageIdx == splitIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 54.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CenterQuickAddButton()
+                            }
+                        }
                         val isSelected = activeTabKey == key
                         val pillWidth by animateDpAsState(
-                            targetValue = if (isSelected) 58.dp else 42.dp,
-                            animationSpec = ExpressiveMotion.bouncySpring(),
+                            targetValue = if (isSelected) 50.dp else 38.dp,
+                            animationSpec = ExpressiveMotion.adaptiveSpring(),
                             label = "dock_pill_w_$key"
                         )
                         val iconScale by animateFloatAsState(
-                            targetValue = if (isSelected) 1.08f else 1.0f,
-                            animationSpec = ExpressiveMotion.bouncySpring(),
+                            targetValue = if (isSelected) 1.06f else 1.0f,
+                            animationSpec = ExpressiveMotion.adaptiveSpring(),
                             label = "dock_icon_scale_$key"
                         )
                         val labelColor by animateColorAsState(
@@ -1115,7 +1157,7 @@ fun ExpressiveGlassBottomDock(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                            animationSpec = ExpressiveMotion.snappySpring(),
+                            animationSpec = ExpressiveMotion.adaptiveSpring(),
                             label = "dock_label_$key"
                         )
 
@@ -1129,6 +1171,7 @@ fun ExpressiveGlassBottomDock(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 52.dp)
                                 .combinedClickable(
                                     onClick = triggerSelect,
                                     onLongClick = {
@@ -1138,18 +1181,17 @@ fun ExpressiveGlassBottomDock(
                                 )
                                 .testTag("nav_tab_$key"),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
                         ) {
                             Box(
                                 modifier = Modifier
                                     .width(pillWidth)
-                                    .height(36.dp)
+                                    .height(32.dp)
                                     .then(
                                         if (isSelected) {
                                             Modifier
-                                                .shadow(6.dp, CircleShape)
                                                 .clip(CircleShape)
-                                                .background(primaryColor)
+                                                .background(primaryColor.copy(alpha = if (isDark) 0.20f else 0.14f))
                                         } else {
                                             Modifier.clip(CircleShape)
                                         }
@@ -1167,7 +1209,7 @@ fun ExpressiveGlassBottomDock(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
-                                    tint = if (isSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
                                         .size(21.dp)
                                         .scale(iconScale)
@@ -1178,7 +1220,7 @@ fun ExpressiveGlassBottomDock(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.labelSmall,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                                 color = labelColor
                             )
@@ -1194,7 +1236,8 @@ fun ExpressiveGlassBottomDock(
  * Phase 4 (2027 API 37 / Large-Screen Readiness):
  * Vertical glass navigation rail rendered automatically on screens >= 600dp wide
  * (tablets, unfolded foldables, and wide multi-window panes), matching Masroufi's
- * glass dock aesthetic, RTL layout direction, and 48dp+ touch target guarantees.
+ * 3-level tonal dock aesthetic, integrated Quick-Add + Voice CTA, RTL layout direction,
+ * and 48dp+ touch target guarantees.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1203,15 +1246,17 @@ fun ExpressiveGlassNavigationRail(
     activeTabKey: String,
     onSelectTab: (Int, String) -> Unit,
     onLongPressTab: (String) -> Unit = {},
+    onQuickAddTap: (() -> Unit)? = null,
+    onQuickAddLongPress: (() -> Unit)? = null,
+    isVoiceListening: Boolean = false,
+    quickAddContentDescription: String = "Ajouter",
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val hasWallpaper = LocalHasBackgroundWallpaper.current
     val primaryColor = MaterialTheme.colorScheme.primary
-    val onPrimaryColor = MaterialTheme.colorScheme.onPrimary
-    val railFill = if (isDark) Color(0xFF13161D).copy(alpha = 0.94f) else MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f)
-    val rimTop = if (isDark) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.90f)
-    val rimBottom = if (isDark) Color(0xFF252A36) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val railFill = if (isDark) MasroufiSurfaceContainerDark.copy(alpha = 0.96f) else MasroufiSurfaceContainerLight.copy(alpha = 0.97f)
+    val rimColor = subtleBorderColor(isDark)
     val haptics = LocalHapticFeedback.current
 
     Box(
@@ -1238,7 +1283,7 @@ fun ExpressiveGlassNavigationRail(
                             .background(railFill)
                             .border(
                                 width = 1.dp,
-                                brush = Brush.verticalGradient(listOf(rimTop, rimBottom)),
+                                color = rimColor,
                                 shape = RoundedCornerShape(28.dp)
                             )
                     }
@@ -1247,6 +1292,40 @@ fun ExpressiveGlassNavigationRail(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (onQuickAddTap != null) {
+                val ctaBg by animateColorAsState(
+                    targetValue = if (isVoiceListening) AccentCoral else AccentEmerald,
+                    animationSpec = ExpressiveMotion.adaptiveSpring(),
+                    label = "rail_cta_bg"
+                )
+                val ctaFg = if (isVoiceListening) Color.White else Color(0xFF04261A)
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(ctaBg)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                        .combinedClickable(
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (isVoiceListening) onQuickAddLongPress?.invoke() else onQuickAddTap()
+                            },
+                            onLongClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onQuickAddLongPress?.invoke()
+                            }
+                        )
+                        .testTag("dock_quick_add_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isVoiceListening) Icons.Default.Mic else Icons.Default.Add,
+                        contentDescription = quickAddContentDescription,
+                        tint = ctaFg,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
             tabs.forEachIndexed { idx, (key, label, icon) ->
                 val isSelected = activeTabKey == key
                 val labelColor by animateColorAsState(
@@ -1283,9 +1362,8 @@ fun ExpressiveGlassNavigationRail(
                             .then(
                                 if (isSelected) {
                                     Modifier
-                                        .shadow(6.dp, CircleShape)
                                         .clip(CircleShape)
-                                        .background(primaryColor)
+                                        .background(primaryColor.copy(alpha = if (isDark) 0.20f else 0.14f))
                                 } else {
                                     Modifier.clip(CircleShape)
                                 }
@@ -1296,7 +1374,7 @@ fun ExpressiveGlassNavigationRail(
                         Icon(
                             imageVector = icon,
                             contentDescription = label,
-                            tint = if (isSelected) onPrimaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(21.dp)
                         )
                     }
@@ -1348,9 +1426,9 @@ fun ExpressiveAccordionCard(
     )
 
     ExpressiveGlassCard(
-        tier = if (isExpanded) CardTier.GLASS else CardTier.STANDARD,
+        tier = CardTier.STANDARD,
         cornerRadius = MasroufiTokens.CornerRadius.card,
-        accentRimColor = rimColor,
+        accentRimColor = null,
         contentPadding = PaddingValues(0.dp),
         modifier = modifier.fillMaxWidth()
     ) {

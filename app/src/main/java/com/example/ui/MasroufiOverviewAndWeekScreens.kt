@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,14 +72,26 @@ import androidx.compose.ui.unit.sp
 import com.example.data.AccountItem
 import com.example.data.FinancialItem
 import com.example.data.TransactionItem
+import com.example.domain.AdaptiveHomeEngine
+import com.example.domain.AdaptiveHomeModule
 import com.example.domain.AppStrings
 import com.example.domain.DetectedSubscription
 import com.example.domain.ForecastHorizon
+import com.example.domain.ModuleOverrideMode
 import com.example.domain.PayCycleEngine
 import com.example.domain.RecurringOccurrence
 import com.example.domain.RecurringRuleItem
 import com.example.domain.SmartReminder
+import com.example.ui.dashboard.AdaptiveActionQueueSection
+import com.example.ui.dashboard.AdaptiveDailyRecapCard
+import com.example.ui.dashboard.AdaptiveDaretSellefCard
+import com.example.ui.dashboard.AdaptiveEnvelopesPulseCard
+import com.example.ui.dashboard.AdaptiveHeroCard
+import com.example.ui.dashboard.AdaptiveModuleEntranceWrapper
+import com.example.ui.dashboard.AdaptiveQuickOneTapCard
+import com.example.ui.dashboard.AdaptiveTreasuryForecastCard
 import com.example.ui.dashboard.CashFlowForecastCard
+import com.example.ui.dashboard.CompactRecentActivityCard
 import com.example.ui.dashboard.DashboardHeroCard
 import com.example.ui.dashboard.DashboardRecentTransactions
 import com.example.ui.dashboard.FinancialInsightsDashboardCard
@@ -275,52 +288,66 @@ fun OverviewScreen(
     onEditTransaction: (TransactionItem) -> Unit = {},
     onSeeAllTransactions: () -> Unit = {},
     pendingBankDetectionsCount: Int = 0,
+    pendingBankSmsFirstMerchant: String = "",
+    pendingBankSmsFirstAmount: Money = Money.ZERO,
     onOpenBankDetections: () -> Unit = {},
     onOpenDashboardLayoutSheet: () -> Unit = onOpenCustomizationModal,
     onSetForecastHorizon: (ForecastHorizon) -> Unit = {},
     onOpenRecurringRuleEditor: (RecurringRuleItem?) -> Unit = {},
     onPostRecurringOccurrence: (RecurringOccurrence) -> Unit = {},
     onSkipRecurringOccurrence: (RecurringOccurrence) -> Unit = {},
-    onOpenFinancialInsights: () -> Unit = {}
+    onOpenFinancialInsights: () -> Unit = {},
+    adaptiveOverrides: Map<AdaptiveHomeModule, ModuleOverrideMode> = emptyMap(),
+    oneTapUsageCount7d: Int = 0,
+    onPayDaret: (FinancialItem) -> Unit = {},
+    onSettleDebt: (FinancialItem) -> Unit = {},
+    onDeleteDuplicateTransaction: (TransactionItem) -> Unit = {},
+    nowHourOfDayOverride: Int? = null
 ) {
     val cur = state.customPrefs.currencySymbol.ifBlank { "DH" }
     val lang = state.profile.language
     val isDark = state.profile.isDarkTheme
     val hide = state.hideAmounts
-    fun fmt(value: Money): String = PayCycleEngine.formatAmountOrMask(value, hide)
-    var expandedHomeSection by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val recentThree = remember(state.cycleTransactions) {
-        val todayIso = PayCycleEngine.todayIso()
-        state.cycleTransactions.filter { it.isoDate <= todayIso }.take(3)
+    val todayIso = remember { PayCycleEngine.todayIso() }
+    val nowHour = nowHourOfDayOverride ?: remember {
+        java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     }
+    var dismissedDuplicateIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
 
-    val contextualLine = remember(
-        state.cycleTransactions.size,
-        state.remainingBudget,
-        state.daysRemaining,
-        state.activeWindow.totalDays,
-        state.dailyAverageSpend,
-        state.safeToSpendToday,
-        state.hideAmounts,
-        lang,
-        cur
+    val adaptiveSnapshot = remember(
+        state,
+        pendingBankDetectionsCount,
+        pendingBankSmsFirstMerchant,
+        pendingBankSmsFirstAmount,
+        nowHour,
+        todayIso,
+        oneTapUsageCount7d,
+        adaptiveOverrides,
+        dismissedDuplicateIds
     ) {
-        computeHeroContextualStatusLine(state, cur)
-    }
-
-    val topThreeCategories = remember(state.envelopes) {
-        state.envelopes
-            .filter { it.spent.isPositive }
-            .sortedByDescending { it.spent }
-            .take(3)
+        AdaptiveHomeEngine.evaluate(
+            state = state,
+            pendingBankSmsCount = pendingBankDetectionsCount,
+            pendingBankSmsFirstMerchant = pendingBankSmsFirstMerchant,
+            pendingBankSmsFirstAmount = pendingBankSmsFirstAmount,
+            nowHourOfDay = nowHour,
+            todayIso = todayIso,
+            oneTapUsageCount7d = oneTapUsageCount7d,
+            overrides = adaptiveOverrides,
+            dismissedDuplicateIds = dismissedDuplicateIds.toSet()
+        )
     }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("overview_screen"),
-        contentPadding = PaddingValues(horizontal = MasroufiTokens.Spacing.lg, vertical = MasroufiTokens.Spacing.md),
+        contentPadding = PaddingValues(
+            start = MasroufiTokens.Spacing.lg,
+            end = MasroufiTokens.Spacing.lg,
+            top = MasroufiTokens.Spacing.md,
+            bottom = 96.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(MasroufiTokens.Spacing.md)
     ) {
         if (state.isCleanFreshAccount) {
@@ -403,603 +430,88 @@ fun OverviewScreen(
             }
         }
 
-        // 1. Safe to Spend Hero Card
-        item(key = "hero_card") {
-            DashboardHeroCard(
+        // Slot 1: Mood-Adaptive Hero Card with embedded 3-column footer strip (Revenu | Dépenses | Reste cycle)
+        item(key = "slot_1_adaptive_hero") {
+            AdaptiveHeroCard(
                 state = state,
+                snapshot = adaptiveSnapshot,
                 strings = strings,
                 onToggleHideAmounts = onToggleHideAmounts
             )
         }
 
-        // 2. Single Contextual Line under the Hero
-        item(key = "hero_contextual_status") {
-            val isAlert = state.remainingBudget.isNegative
-            val stripColor = if (isAlert) semanticWarningColor(isDark) else MaterialTheme.colorScheme.primary
-            Surface(
-                shape = MasroufiTokens.Shapes.innerTile,
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("hero_contextual_status_line")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Info,
-                        contentDescription = null,
-                        tint = stripColor,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = contextualLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        if (pendingBankDetectionsCount > 0) {
-            item(key = "pending_bank_detections_chip_item") {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { onOpenBankDetections() }
-                        .testTag("pending_bank_detections_chip")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.bankDetectPendingChipFmt.replace(
-                                "{count}",
-                                pendingBankDetectionsCount.toString()
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = strings.bankDetectConfirmBtn,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Three Compact Indicators (Income, Expenses, Remaining/Savings)
-        item(key = "home_compact_indicators") {
-            val incomeAmount = state.totalAvailableBudget
-            val expenseAmount = state.cycleExpenses
-            val netSavings = state.remainingBudget
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_compact_indicators_row"),
-                horizontalArrangement = Arrangement.spacedBy(MasroufiTokens.Spacing.sm)
-            ) {
-                CompactKpiTile(
-                    label = strings.incomeTab,
-                    amountText = "+${fmt(incomeAmount)} $cur",
-                    amountColor = semanticIncomeColor(isDark),
-                    modifier = Modifier.weight(1f)
-                )
-                CompactKpiTile(
-                    label = strings.expenseTab,
-                    amountText = "-${fmt(expenseAmount)} $cur",
-                    amountColor = semanticExpenseColor(isDark),
-                    modifier = Modifier.weight(1f)
-                )
-                CompactKpiTile(
-                    label = strings.remainingLabel,
-                    amountText = "${fmt(netSavings)} $cur",
-                    amountColor = if (netSavings >= Money.ZERO) semanticIncomeColor(isDark) else semanticExpenseColor(isDark),
-                    modifier = Modifier.weight(1f)
+        // Slot 2: Auto-Collapsing Action Queue (bank SMS, overdue bills, suspected duplicates)
+        if (adaptiveSnapshot.urgentActions.isNotEmpty()) {
+            item(key = "slot_2_action_queue") {
+                AdaptiveActionQueueSection(
+                    actions = adaptiveSnapshot.urgentActions,
+                    currencySymbol = cur,
+                    hideAmounts = hide,
+                    lang = lang,
+                    isDarkTheme = isDark,
+                    onOpenBankDetections = onOpenBankDetections,
+                    onPayBill = onPayBill,
+                    onDeleteDuplicate = onDeleteDuplicateTransaction,
+                    onDismissDuplicate = { txId ->
+                        if (txId !in dismissedDuplicateIds) {
+                            dismissedDuplicateIds = dismissedDuplicateIds + txId
+                        }
+                    },
+                    modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.adaptiveSpring())
                 )
             }
         }
 
-        // 3b. Dashboard Customize quick action bar (48.dp touch target)
-        item(key = "home_customize_action_bar") {
-            val customizeLabel = when (lang) {
-                "ar" -> "تخصيص الرئيسية"
-                "darija" -> "تخصيص البطاقات"
-                "en" -> "Customize"
-                else -> "Personnaliser"
-            }
-            val addRecurringLabel = when (lang) {
-                "ar" -> "قاعدة متكررة"
-                "darija" -> "التزام متكرر"
-                "en" -> "Recurring"
-                else -> "Récurrence"
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // Slot 3: Strictly Top-3 Dynamically Scored Adaptive Modules (Pin / Auto / Hide respected)
+        items(
+            items = adaptiveSnapshot.topModules,
+            key = { "adaptive_mod_${it.module.name}" }
+        ) { scored ->
+            AdaptiveModuleEntranceWrapper(
+                moduleKey = scored.module.name,
+                modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.adaptiveSpring())
             ) {
-                OutlinedButton(
-                    onClick = onOpenDashboardLayoutSheet,
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("btn_dashboard_customize")
-                ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(customizeLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = { onOpenRecurringRuleEditor(null) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("btn_dashboard_add_recurring")
-                ) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(addRecurringLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                when (scored.module) {
+                    AdaptiveHomeModule.TREASURY_FORECAST -> AdaptiveTreasuryForecastCard(
+                        state = state,
+                        snapshot = adaptiveSnapshot,
+                        onSetForecastHorizon = onSetForecastHorizon
+                    )
+                    AdaptiveHomeModule.QUICK_ONE_TAP -> AdaptiveQuickOneTapCard(
+                        state = state,
+                        strings = strings,
+                        onQuickPresetTap = onQuickPresetTap,
+                        onAddPresetModal = onAddPresetModal
+                    )
+                    AdaptiveHomeModule.ENVELOPES_PULSE -> AdaptiveEnvelopesPulseCard(
+                        state = state,
+                        strings = strings
+                    )
+                    AdaptiveHomeModule.DARET_SELLEF -> AdaptiveDaretSellefCard(
+                        state = state,
+                        snapshot = adaptiveSnapshot,
+                        strings = strings,
+                        onPayDaret = onPayDaret,
+                        onSettleDebt = onSettleDebt
+                    )
+                    AdaptiveHomeModule.DAILY_RECAP -> AdaptiveDailyRecapCard(
+                        state = state,
+                        snapshot = adaptiveSnapshot
+                    )
                 }
             }
         }
 
-        // 4. Dynamic Modular Dashboard Cards (respecting user-persisted order & visibility)
-        val orderedSections = state.customPrefs.resolvedDashboardOrder()
-        orderedSections.forEach { sectionKey ->
-            if (!state.customPrefs.isSectionVisible(sectionKey)) return@forEach
-            when (sectionKey) {
-                "forecast" -> item(key = "home_section_forecast") {
-                    CashFlowForecastCard(
-                        snapshot = state.cashFlowForecast,
-                        horizon = state.forecastHorizon,
-                        currency = cur,
-                        lang = lang,
-                        isDark = isDark,
-                        hideAmounts = hide,
-                        onSelectHorizon = onSetForecastHorizon
-                    )
-                }
-
-                "upcoming_recurring" -> item(key = "home_section_upcoming_recurring") {
-                    UpcomingRecurringCard(
-                        dueOccurrences = state.dueRecurringOccurrences,
-                        totalRulesCount = state.recurringRules.count { !it.isPaused },
-                        currency = cur,
-                        lang = lang,
-                        isDark = isDark,
-                        hideAmounts = hide,
-                        onPostOccurrence = onPostRecurringOccurrence,
-                        onSkipOccurrence = onSkipRecurringOccurrence,
-                        onAddOrEditRule = onOpenRecurringRuleEditor
-                    )
-                }
-
-                "accounts" -> if (state.accounts.isNotEmpty()) {
-                    item(key = "home_section_accounts") {
-                        ExpressiveGlassCard(
-                            cornerRadius = 26.dp,
-                            accentRimColor = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("dashboard_accounts_card")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.AccountBalanceWallet,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = dashboardSectionLabel("accounts", lang),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                                Text(
-                                    text = "${fmt(state.netWorthSnapshot.netWorth)} $cur",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (state.netWorthSnapshot.netWorth >= Money.ZERO) semanticIncomeColor(isDark) else semanticExpenseColor(isDark)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                state.accounts.forEach { accBal ->
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .clickable { onOpenAccountModal(accBal.account) }
-                                    ) {
-                                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                                            Text(
-                                                text = accBal.account.name,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = "${fmt(accBal.currentBalance)} $cur",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "presets" -> if (state.presets.isNotEmpty()) {
-                    item(key = "home_section_presets") {
-                        ExpressiveGlassCard(
-                            cornerRadius = 26.dp,
-                            accentRimColor = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("dashboard_presets_card")
-                        ) {
-                            Text(
-                                text = dashboardSectionLabel("presets", lang),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                state.presets.take(6).forEach { preset ->
-                                    FilledTonalButton(
-                                        onClick = { onQuickPresetTap(preset) },
-                                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                    ) {
-                                        Text(
-                                            text = "${preset.name} · ${fmt(preset.amount)} $cur",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "insights" -> if (
-                    state.financialInsights.hasEnoughHistory ||
-                    state.financialInsights.hasAnyAlerts ||
-                    state.smartInsights.isNotEmpty()
-                ) {
-                    item(key = "home_section_insights") {
-                        FinancialInsightsDashboardCard(
-                            snapshot = state.financialInsights,
-                            smartInsights = state.smartInsights,
-                            envelopes = state.envelopes.map { it.config },
-                            currency = cur,
-                            lang = lang,
-                            isDark = isDark,
-                            hideAmounts = hide,
-                            onOpenDetail = onOpenFinancialInsights
-                        )
-                    }
-                }
-
-                "bills" -> {
-                    val coveredLegacyIds = state.recurringRules.mapNotNull { it.sourceFinancialItemId }.toSet()
-                    val unpaidLegacyBills = state.bills.filter {
-                        it.id !in coveredLegacyIds && !PayCycleEngine.isBillPaidInCycle(it, state.activeWindow.cycleKey)
-                    }
-                    if (unpaidLegacyBills.isNotEmpty()) {
-                        item(key = "home_section_bills") {
-                            ExpressiveGlassCard(
-                                cornerRadius = 26.dp,
-                                accentRimColor = semanticWarningColor(isDark),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("dashboard_bills_card")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.ReceiptLong,
-                                        contentDescription = null,
-                                        tint = semanticWarningColor(isDark),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = dashboardSectionLabel("bills", lang),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    unpaidLegacyBills.take(3).forEach { bill ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "${bill.name} (J${bill.dayOrTurn})",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            FilledTonalButton(
-                                                onClick = { onPayBill(bill) },
-                                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                            ) {
-                                                Text("${fmt(bill.amount)} $cur", fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "week_summary" -> if (state.weekTotalSpend.isPositive || topThreeCategories.isNotEmpty()) {
-                    item(key = "home_mini_weekly_and_top_categories") {
-                        val topCatSubtitle = topThreeCategories.firstOrNull()?.let { top ->
-                            "${top.config.localizedName(lang)} · ${top.usagePercent}%"
-                        } ?: state.weekRangeLabel
-                        ExpressiveAccordionCard(
-                            title = strings.thisWeek,
-                            subtitle = topCatSubtitle,
-                            summaryBadge = "-${fmt(state.weekTotalSpend)} $cur",
-                            summaryBadgeColor = semanticExpenseColor(isDark),
-                            icon = Icons.Default.BarChart,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            isExpanded = expandedHomeSection == "week_preview",
-                            onToggle = {
-                                expandedHomeSection = if (expandedHomeSection == "week_preview") null else "week_preview"
-                            },
-                            headerTestTag = "accordion_home_week_preview",
-                            modifier = Modifier.testTag("home_mini_week_and_top_categories_card")
-                        ) {
-                            val maxDay = (state.weekDaysSpend.maxOrNull() ?: Money.fromDh(1L)).coerceAtLeast(Money.fromDh(1L))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(52.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
-                                state.weekDaysSpend.forEachIndexed { idx, dayVal ->
-                                    val ratio = (dayVal.centimes.toDouble() / maxDay.centimes.toDouble()).toFloat().safeFraction(0.10f, 1f)
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Bottom
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(0.65f)
-                                                .fillMaxHeight(ratio * 0.68f)
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(
-                                                    if (dayVal.isPositive) MaterialTheme.colorScheme.primary
-                                                    else MaterialTheme.colorScheme.surfaceContainerHighest
-                                                )
-                                        )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        Text(
-                                            text = strings.daysShort.getOrElse(idx) { "" },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (topThreeCategories.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(MasroufiTokens.Spacing.sm))
-                                Column(verticalArrangement = Arrangement.spacedBy(MasroufiTokens.Spacing.sm)) {
-                                    topThreeCategories.forEach { envStatus ->
-                                        val catName = envStatus.config.localizedName(lang)
-                                        val visual = categoryVisualStyle("${envStatus.config.key} $catName", isDark)
-                                        val progress = if (envStatus.totalAvailable.isPositive) {
-                                            (envStatus.spent.centimes.toDouble() / envStatus.totalAvailable.centimes.toDouble()).toFloat().safeFraction(0f, 1f)
-                                        } else {
-                                            (envStatus.spent.centimes.toDouble() / state.cycleExpenses.coerceAtLeast(Money.fromDh(1L)).centimes.toDouble()).toFloat().safeFraction(0f, 1f)
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(32.dp)
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(visual.container),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = visual.icon,
-                                                    contentDescription = null,
-                                                    tint = visual.foreground,
-                                                    modifier = Modifier.size(17.dp)
-                                                )
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        text = catName,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = "-${fmt(envStatus.spent)} $cur",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = semanticExpenseColor(isDark)
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                ExpressiveAnimatedProgressBar(
-                                                    progress = progress,
-                                                    color = visual.foreground,
-                                                    height = 6.dp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                "monthly_review" -> if (state.cycleTransactions.isNotEmpty()) {
-                    item(key = "home_section_monthly_review") {
-                        ExpressiveGlassCard(
-                            cornerRadius = 26.dp,
-                            accentRimColor = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("dashboard_monthly_review_card")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = dashboardSectionLabel("monthly_review", lang),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                                Text(
-                                    text = "${fmt(state.cycleSavings)} $cur",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = semanticIncomeColor(isDark)
-                                )
-                            }
-                            if (state.monthEndForecastMessage.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = state.monthEndForecastMessage,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-
-                "recent_transactions" -> item(key = "home_recent_transactions") {
-                    val recentTitle = dashboardSectionLabel("recent_transactions", lang)
-                    val recentSubtitle = recentThree.firstOrNull()?.let { latest ->
-                        "${latest.desc.ifBlank { latest.category }} · ${fmt(latest.amount)} $cur"
-                    } ?: when (lang) {
-                        "en" -> "Tap to view or add an entry"
-                        "ar" -> "اضغط للعرض أو الإضافة"
-                        "darija" -> "برك باش تشوف ولا تزيد عملية"
-                        else -> "Appuyez pour consulter ou ajouter"
-                    }
-                    ExpressiveAccordionCard(
-                        title = recentTitle,
-                        subtitle = recentSubtitle,
-                        summaryBadge = "${recentThree.size} op.",
-                        summaryBadgeColor = MaterialTheme.colorScheme.primary,
-                        icon = Icons.Default.History,
-                        accentColor = MaterialTheme.colorScheme.primary,
-                        isExpanded = expandedHomeSection == "recent_txs",
-                        onToggle = {
-                            expandedHomeSection = if (expandedHomeSection == "recent_txs") null else "recent_txs"
-                        },
-                        headerTestTag = "accordion_home_recent_txs"
-                    ) {
-                        DashboardRecentTransactions(
-                            state = state,
-                            strings = strings,
-                            recentTransactions = recentThree,
-                            onEditTransaction = onEditTransaction,
-                            onSeeAllTransactions = onSeeAllTransactions,
-                            onAddFirstTransaction = { onOpenAddModal("expense") }
-                        )
-                    }
-                }
-            }
-        }
-
-        item(key = "home_bottom_nav_spacer") {
-            Spacer(modifier = Modifier.height(92.dp))
+        // Slot 4: Compact Recent Activity (last 3 operations directly inline + Voir tout -> Activité)
+        item(key = "slot_4_recent_activity") {
+            CompactRecentActivityCard(
+                transactions = adaptiveSnapshot.recentTransactions,
+                state = state,
+                strings = strings,
+                onEditTransaction = onEditTransaction,
+                onSeeAllTransactions = onSeeAllTransactions,
+                modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.adaptiveSpring())
+            )
         }
     }
 }
@@ -1485,7 +997,7 @@ fun WeekScreen(
         }
 
         item {
-            Spacer(modifier = Modifier.height(88.dp))
+            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }

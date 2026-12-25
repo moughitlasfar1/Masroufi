@@ -62,46 +62,46 @@ val MasroufiPalettes = listOf(
     AccentPaletteSpec(
         key = "emerald",
         labelFr = "Émeraude",
-        primaryDark = Color(0xFF34D399),
-        onPrimaryDark = Color(0xFF022C22),
-        primaryContainerDark = Color(0xFF064E3B),
-        onPrimaryContainerDark = Color(0xFFD1FAE5),
-        primaryLight = Color(0xFF047857),
-        primaryContainerLight = Color(0xFFD1FAE5),
-        onPrimaryContainerLight = Color(0xFF064E3B),
-        heroStart = Color(0xFF064E3B),
-        heroMid = Color(0xFF047857),
-        heroEnd = Color(0xFF022C22),
-        swatchColor = Color(0xFF10B981)
+        primaryDark = Color(0xFF22C58B),
+        onPrimaryDark = Color(0xFF04261A),
+        primaryContainerDark = Color(0xFF133329),
+        onPrimaryContainerDark = Color(0xFFD5F9EA),
+        primaryLight = Color(0xFF0A734E),
+        primaryContainerLight = Color(0xFFD9F7EB),
+        onPrimaryContainerLight = Color(0xFF063C29),
+        heroStart = Color(0xFF0E3A2D),
+        heroMid = Color(0xFF102A24),
+        heroEnd = Color(0xFF0E181C),
+        swatchColor = Color(0xFF22C58B)
     ),
     AccentPaletteSpec(
         key = "majorelle",
-        labelFr = "Indigo",
-        primaryDark = Color(0xFFB8ADFF),
-        onPrimaryDark = Color(0xFF1B1347),
-        primaryContainerDark = Color(0xFF28234A),
-        onPrimaryContainerDark = Color(0xFFF2EFFF),
-        primaryLight = Color(0xFF5546C7),
-        primaryContainerLight = Color(0xFFEAE6FF),
-        onPrimaryContainerLight = Color(0xFF1F1659),
-        heroStart = Color(0xFF3F3299),
-        heroMid = Color(0xFF5546C7),
-        heroEnd = Color(0xFF2A206B),
-        swatchColor = Color(0xFF5546C7)
+        labelFr = "Émeraude",
+        primaryDark = Color(0xFF22C58B),
+        onPrimaryDark = Color(0xFF04261A),
+        primaryContainerDark = Color(0xFF133329),
+        onPrimaryContainerDark = Color(0xFFD5F9EA),
+        primaryLight = Color(0xFF0A734E),
+        primaryContainerLight = Color(0xFFD9F7EB),
+        onPrimaryContainerLight = Color(0xFF063C29),
+        heroStart = Color(0xFF0E3A2D),
+        heroMid = Color(0xFF102A24),
+        heroEnd = Color(0xFF0E181C),
+        swatchColor = Color(0xFF22C58B)
     ),
     AccentPaletteSpec(
         key = "amber",
         labelFr = "Or",
-        primaryDark = Color(0xFFFBBF24),
-        onPrimaryDark = Color(0xFF451A03),
-        primaryContainerDark = Color(0xFF78350F),
+        primaryDark = Color(0xFFF59E0B),
+        onPrimaryDark = Color(0xFF331B02),
+        primaryContainerDark = Color(0xFF3A280E),
         onPrimaryContainerDark = Color(0xFFFEF3C7),
-        primaryLight = Color(0xFF92400E),
+        primaryLight = Color(0xFFB45309),
         primaryContainerLight = Color(0xFFFEF3C7),
         onPrimaryContainerLight = Color(0xFF451A03),
-        heroStart = Color(0xFF78350F),
-        heroMid = Color(0xFF92400E),
-        heroEnd = Color(0xFF451A03),
+        heroStart = Color(0xFF4A2E0D),
+        heroMid = Color(0xFF2F2112),
+        heroEnd = Color(0xFF16161B),
         swatchColor = Color(0xFFF59E0B)
     )
 )
@@ -118,7 +118,7 @@ fun paletteForKey(key: String): AccentPaletteSpec {
 
 fun heroGradientColors(accentPalette: String, isOverBudget: Boolean): List<Color> {
     if (isOverBudget) {
-        return listOf(Color(0xFF881337), Color(0xFF9F1239), Color(0xFF4C0519))
+        return listOf(Color(0xFF4A1822), Color(0xFF2B141C), Color(0xFF16151C))
     }
     val spec = paletteForKey(accentPalette)
     return listOf(spec.heroStart, spec.heroMid, spec.heroEnd)
@@ -150,7 +150,7 @@ val ExpressiveShapes = androidx.compose.material3.Shapes(
 @Composable
 fun MasroufiTheme(
     darkTheme: Boolean = false,
-    accentPalette: String = "majorelle",
+    accentPalette: String = "emerald",
     language: String = "fr",
     content: @Composable () -> Unit
 ) {
@@ -166,13 +166,13 @@ fun MasroufiTheme(
             onPrimary = spec.onPrimaryDark,
             primaryContainer = spec.primaryContainerDark,
             onPrimaryContainer = spec.onPrimaryContainerDark,
-            secondary = VyxelPeriwinkle,
-            onSecondary = VyxelOnPeriwinkle,
+            secondary = AccentEmerald,
+            onSecondary = Color(0xFF04261A),
             secondaryContainer = MasroufiSurfaceContainerHighDark,
             onSecondaryContainer = MasroufiOnSurfaceDark,
             tertiary = AccentAmber,
-            onTertiary = Color(0xFF451A03),
-            tertiaryContainer = Color(0xFF241E14),
+            onTertiary = Color(0xFF331B02),
+            tertiaryContainer = Color(0xFF2A2113),
             onTertiaryContainer = Color(0xFFFEF3C7),
             background = MasroufiSurfaceDark,
             onBackground = MasroufiOnSurfaceDark,
@@ -182,30 +182,30 @@ fun MasroufiTheme(
             onSurfaceVariant = MasroufiOnSurfaceVariantDark,
             surfaceTint = Color.Transparent,
             inverseSurface = Color(0xFFE8EEF7),
-            inverseOnSurface = Color(0xFF0B1120),
+            inverseOnSurface = Color(0xFF0B0F14),
             inversePrimary = spec.primaryLight,
             scrim = Color(0xCC000000),
-            surfaceContainerLowest = Color(0xFF07090E),
-            surfaceContainerLow = Color(0xFF0E111A),
+            surfaceContainerLowest = Color(0xFF080B0F),
+            surfaceContainerLow = Color(0xFF0F141C),
             surfaceContainer = MasroufiSurfaceContainerDark,
             surfaceContainerHigh = MasroufiSurfaceContainerHighDark,
             surfaceContainerHighest = MasroufiSurfaceContainerHighestDark,
-            outline = MasroufiOutlineVariantDark,
-            outlineVariant = MasroufiOutlineVariantDark,
+            outline = Color.White.copy(alpha = 0.10f),
+            outlineVariant = MasroufiBorderSubtleDark,
             error = MasroufiErrorDark,
             errorContainer = MasroufiErrorContainerDark,
-            onError = Color(0xFF4C0519),
-            onErrorContainer = Color(0xFFFFE4E6)
+            onError = Color(0xFF3E0A14),
+            onErrorContainer = Color(0xFFFFE4E7)
         )
         else -> lightColorScheme(
             primary = spec.primaryLight,
             onPrimary = Color.White,
             primaryContainer = spec.primaryContainerLight,
             onPrimaryContainer = spec.onPrimaryContainerLight,
-            secondary = Color(0xFF5546C7),
+            secondary = Color(0xFF118A60),
             onSecondary = Color.White,
-            secondaryContainer = Color(0xFFEAE6FF),
-            onSecondaryContainer = Color(0xFF1F1659),
+            secondaryContainer = Color(0xFFD9F7EB),
+            onSecondaryContainer = Color(0xFF063C29),
             tertiary = Color(0xFFB45309),
             onTertiary = Color.White,
             tertiaryContainer = Color(0xFFFEF3C7),
@@ -217,21 +217,21 @@ fun MasroufiTheme(
             surfaceVariant = MasroufiSurfaceContainerHighLight,
             onSurfaceVariant = MasroufiOnSurfaceVariantLight,
             surfaceTint = Color.Transparent,
-            inverseSurface = Color(0xFF141821),
-            inverseOnSurface = Color(0xFFF8FAFC),
+            inverseSurface = Color(0xFF131922),
+            inverseOnSurface = Color(0xFFF6F8FB),
             inversePrimary = spec.primaryDark,
             scrim = Color(0x99000000),
             surfaceContainerLowest = Color.White,
-            surfaceContainerLow = Color(0xFFF8FAFC),
+            surfaceContainerLow = Color(0xFFF6F8FB),
             surfaceContainer = MasroufiSurfaceContainerLight,
             surfaceContainerHigh = MasroufiSurfaceContainerHighLight,
             surfaceContainerHighest = MasroufiSurfaceContainerHighestLight,
-            outline = MasroufiOutlineVariantLight,
-            outlineVariant = MasroufiOutlineVariantLight,
+            outline = Color.Black.copy(alpha = 0.12f),
+            outlineVariant = MasroufiBorderSubtleLight,
             error = MasroufiErrorLight,
             errorContainer = MasroufiErrorContainerLight,
             onError = Color.White,
-            onErrorContainer = Color(0xFF881337)
+            onErrorContainer = Color(0xFF7A1522)
         )
     }
 

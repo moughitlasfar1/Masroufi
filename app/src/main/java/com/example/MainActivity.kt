@@ -406,6 +406,8 @@ fun MainFeatureScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val pendingBankDetections by com.example.notifications.BankDetectionStore.pendingItemsFlow.collectAsStateWithLifecycle()
+    val adaptiveOverrides by com.example.ui.AdaptiveHomePrefs.overridesFlow.collectAsStateWithLifecycle()
+    val oneTapCount7d by com.example.ui.AdaptiveHomePrefs.oneTapCount7dFlow.collectAsStateWithLifecycle()
     val localDbHealth by MasroufiDatabaseProvider.healthState.collectAsStateWithLifecycle()
     var annualBillsList by remember {
         mutableStateOf(com.masroufi.fiscal.data.FiscalRepository.loadAnnualBills(context))
@@ -516,11 +518,12 @@ fun MainFeatureScreen(
         }
     }
 
-    // Restore persistent privacy mask & load pending bank detections
+    // Restore persistent privacy mask, adaptive home prefs & load pending bank detections
     LaunchedEffect(Unit) {
         viewModel.setHideAmounts(AppSecurityManager.isHideAmountsEnabled(context))
         viewModel.setVerifiedActiveDates(com.example.notifications.MasroufiNotificationManager.recordVerifiedActiveDate(context))
         com.example.notifications.BankDetectionStore.loadPendingItems(context)
+        com.example.ui.AdaptiveHomePrefs.ensureLoaded(context)
         PayCycleEngine.importLearnedCategoriesJson(
             AppSecurityManager.loadLearnedCategoriesJson(context),
             merge = true
@@ -895,6 +898,7 @@ fun MainFeatureScreen(
     }
 
     fun triggerQuickPreset(preset: FinancialItem) {
+        com.example.ui.AdaptiveHomePrefs.recordOneTapUse(context)
         viewModel.quickAddPreset(preset) { added ->
             scope.launch {
                 val res = snackbarHostState.showSnackbar(
@@ -1100,6 +1104,7 @@ fun MainFeatureScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     togglePrivacyMask()
                                 },
+                                onOpenPinModules = { activeSheet = ActiveSheet.DashboardLayout },
                                 onOpenSettings = { activeSheet = ActiveSheet.Settings },
                                 onOpenCreditSimulator = { showCreditSimulator = true },
                                 onShiftCycle = { delta -> viewModel.shiftCycle(delta) }
@@ -1136,31 +1141,27 @@ fun MainFeatureScreen(
                                     ExpressiveGlassBottomDock(
                                         tabs = tabs,
                                         activeTabKey = activeTab,
-                                        onSelectTab = onSelectMainTab
+                                        onSelectTab = onSelectMainTab,
+                                        onQuickAddTap = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            activeSheet = ActiveSheet.AddOrEditTransaction(
+                                                existingTx = null,
+                                                initialType = "expense",
+                                                autoLaunchVoice = false
+                                            )
+                                        },
+                                        onQuickAddLongPress = {
+                                            if (isMoonshineListening) {
+                                                commitMoonshineWalkieTalkie()
+                                            } else {
+                                                startMoonshineWalkieTalkie()
+                                            }
+                                        },
+                                        isVoiceListening = isMoonshineListening,
+                                        quickAddContentDescription = strings.btnAddAction
                                     )
                                 }
                             }
-                        },
-                        floatingActionButton = {
-                            MoonshineWalkieTalkieFab(
-                                addLabel = strings.btnAddAction,
-                                isListening = isMoonshineListening,
-                                isDarkTheme = state.profile.isDarkTheme,
-                                onQuickTapAdd = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    activeSheet = ActiveSheet.AddOrEditTransaction(
-                                        existingTx = null,
-                                        initialType = "expense",
-                                        autoLaunchVoice = false
-                                    )
-                                },
-                                onStartWalkieTalkie = {
-                                    startMoonshineWalkieTalkie()
-                                },
-                                onStopAndCommitWalkieTalkie = {
-                                    commitMoonshineWalkieTalkie()
-                                }
-                            )
                         }
                     ) { innerPadding ->
                         Row(
@@ -1172,7 +1173,24 @@ fun MainFeatureScreen(
                                 ExpressiveGlassNavigationRail(
                                     tabs = tabs,
                                     activeTabKey = activeTab,
-                                    onSelectTab = onSelectMainTab
+                                    onSelectTab = onSelectMainTab,
+                                    onQuickAddTap = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        activeSheet = ActiveSheet.AddOrEditTransaction(
+                                            existingTx = null,
+                                            initialType = "expense",
+                                            autoLaunchVoice = false
+                                        )
+                                    },
+                                    onQuickAddLongPress = {
+                                        if (isMoonshineListening) {
+                                            commitMoonshineWalkieTalkie()
+                                        } else {
+                                            startMoonshineWalkieTalkie()
+                                        }
+                                    },
+                                    isVoiceListening = isMoonshineListening,
+                                    quickAddContentDescription = strings.btnAddAction
                                 )
                             }
                             Box(
@@ -1351,6 +1369,8 @@ fun MainFeatureScreen(
                                             }
                                         },
                                         pendingBankDetectionsCount = pendingBankDetections.size,
+                                        pendingBankSmsFirstMerchant = pendingBankDetections.firstOrNull()?.merchant.orEmpty(),
+                                        pendingBankSmsFirstAmount = pendingBankDetections.firstOrNull()?.amount ?: Money.ZERO,
                                         onOpenBankDetections = {
                                             activeSheet = ActiveSheet.BankDetections
                                         },
@@ -1409,6 +1429,26 @@ fun MainFeatureScreen(
                                         },
                                         onOpenFinancialInsights = {
                                             activeSheet = ActiveSheet.FinancialInsightsDetail
+                                        },
+                                        adaptiveOverrides = adaptiveOverrides,
+                                        oneTapUsageCount7d = oneTapCount7d,
+                                        onPayDaret = { daret -> viewModel.payDaretRound(daret) },
+                                        onSettleDebt = { debt ->
+                                            val rem = (debt.amount - debt.secondaryAmount).coerceAtLeast(Money.ZERO)
+                                            if (rem.isPositive) viewModel.settleDebt(debt, rem)
+                                        },
+                                        onDeleteDuplicateTransaction = { tx ->
+                                            viewModel.deleteTransactionWithUndo(tx)
+                                            scope.launch {
+                                                val res = snackbarHostState.showSnackbar(
+                                                    message = "${strings.deletedToast}: ${tx.desc}",
+                                                    actionLabel = strings.undoLabel,
+                                                    duration = SnackbarDuration.Short
+                                                )
+                                                if (res == SnackbarResult.ActionPerformed) {
+                                                    viewModel.undoDeleteTransaction()
+                                                }
+                                            }
                                         }
                                     )
 
@@ -1564,7 +1604,28 @@ fun MainFeatureScreen(
                                         activeAnnualBillsCount = annualBillsList.count { !it.isPaid },
                                         onOpenAnnualBills = { showAnnualBills = true },
                                         onOpenZakatTracker = { showZakatTracker = true },
-                                        onShareCard = { payload -> activeShareCard = payload }
+                                        onShareCard = { payload -> activeShareCard = payload },
+                                        onOpenRecurringRuleEditor = { rule ->
+                                            activeSheet = ActiveSheet.RecurringRuleEditor(existingRule = rule)
+                                        },
+                                        onPostRecurringOccurrence = { occ ->
+                                            viewModel.postRecurringOccurrence(
+                                                ruleId = occ.rule.id,
+                                                occurrenceIsoDate = occ.occurrenceIsoDate
+                                            ) { res ->
+                                                if (res is com.example.domain.RecurringPostResult.Success) {
+                                                    scope.launch {
+                                                        snackbarHostState.showSnackbar("« ${occ.rule.title} » enregistrée")
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onSkipRecurringOccurrence = { occ ->
+                                            viewModel.skipRecurringOccurrence(
+                                                ruleId = occ.rule.id,
+                                                occurrenceIsoDate = occ.occurrenceIsoDate
+                                            )
+                                        }
                                     )
 
                                     "historique" -> HistoryScreen(
@@ -1766,6 +1827,10 @@ fun MainFeatureScreen(
                             tags = tags,
                             explicitlyClearSplitsForTransfer = clearForTransfer
                         )
+                    },
+                    onLaunchMoonshineVoice = {
+                        activeSheet = ActiveSheet.None
+                        startMoonshineWalkieTalkie()
                     }
                 )
 
@@ -1971,17 +2036,14 @@ fun MainFeatureScreen(
                     }
                 )
 
-                ActiveSheet.DashboardLayout -> com.example.ui.dashboard.DashboardLayoutBottomSheet(
-                    customPrefs = state.customPrefs,
+                ActiveSheet.DashboardLayout -> com.example.ui.dashboard.AdaptivePinModulesSheet(
+                    overrides = adaptiveOverrides,
                     lang = state.profile.language,
-                    onMoveSection = { sectionKey, dir ->
-                        viewModel.moveDashboardSection(sectionKey, dir)
+                    onSetOverride = { module, mode ->
+                        com.example.ui.AdaptiveHomePrefs.setModuleOverride(context, module, mode)
                     },
-                    onSetSectionVisibility = { sectionKey, visible ->
-                        viewModel.setDashboardSectionVisibility(sectionKey, visible)
-                    },
-                    onResetToDefault = {
-                        viewModel.resetDashboardLayout()
+                    onResetAll = {
+                        com.example.ui.AdaptiveHomePrefs.resetAllOverrides(context)
                     },
                     onDismiss = { activeSheet = ActiveSheet.None }
                 )

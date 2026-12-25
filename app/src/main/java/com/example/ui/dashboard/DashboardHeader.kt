@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -65,6 +66,7 @@ fun DashboardHeader(
     onTogglePrivacy: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenCreditSimulator: () -> Unit = {},
+    onOpenPinModules: (() -> Unit)? = null,
     onShiftCycle: (Int) -> Unit
 ) {
     val pal = paletteForKey(accentPalette)
@@ -168,26 +170,53 @@ fun DashboardHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val creditStrings = remember(language) {
-                        com.masroufi.credit.domain.CreditStrings.forLang(language)
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = circleBtnBg,
-                        border = BorderStroke(1.dp, circleBtnBorder),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .clickable { onOpenCreditSimulator() }
-                            .testTag("credit_simulator_header_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Calculate,
-                                contentDescription = creditStrings.headerButtonDesc,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
+                    if (onOpenPinModules != null) {
+                        val pinDesc = when (language) {
+                            "ar", "darija" -> "تخصيص بطاقات الرئيسية"
+                            "en" -> "Pin Home modules"
+                            else -> "Épingler les modules de l'Accueil"
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = circleBtnBg,
+                            border = BorderStroke(1.dp, circleBtnBorder),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable { onOpenPinModules() }
+                                .testTag("dashboard_pin_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.PushPin,
+                                    contentDescription = pinDesc,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        val creditStrings = remember(language) {
+                            com.masroufi.credit.domain.CreditStrings.forLang(language)
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = circleBtnBg,
+                            border = BorderStroke(1.dp, circleBtnBorder),
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable { onOpenCreditSimulator() }
+                                .testTag("credit_simulator_header_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Calculate,
+                                    contentDescription = creditStrings.headerButtonDesc,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
 

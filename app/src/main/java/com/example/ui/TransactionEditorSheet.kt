@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -101,6 +102,7 @@ fun TransactionEditorSheet(
     onDelete: ((TransactionItem) -> Unit)? = null,
     availableTags: List<TagItem> = state.tags,
     onCreateTag: ((String, String, (Result<TagItem>) -> Unit) -> Unit)? = null,
+    onLaunchMoonshineVoice: (() -> Unit)? = null,
     onSaveWithDetails: ((String, String, Money, String, String, String, String, String, String, List<TransactionSplitItem>, List<TagItem>, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -601,6 +603,37 @@ fun TransactionEditorSheet(
                             receiptScanIsWarning = true
                         }
                     )
+
+                    FilledTonalButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (onLaunchMoonshineVoice != null) {
+                                onLaunchMoonshineVoice()
+                            } else {
+                                showVoiceSection = !showVoiceSection
+                            }
+                        },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("tx_sheet_moonshine_voice_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Mic,
+                            contentDescription = null,
+                            tint = AccentEmerald,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when (lang) {
+                                "ar", "darija" -> "إملاء صوتي"
+                                "en" -> "Voice"
+                                else -> "Dicter"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 receiptScanNotice?.let { notice ->

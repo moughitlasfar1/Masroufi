@@ -18,63 +18,69 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 
-// Dark Palette — Deep Charcoal & Indigo (#B8ADFF)
-val MasroufiSurfaceDark = Color(0xFF0B0D13)
-val MasroufiSurfaceContainerDark = Color(0xFF131620)
-val MasroufiSurfaceContainerHighDark = Color(0xFF1B1F2C)
-val MasroufiSurfaceContainerHighestDark = Color(0xFF252A3A)
-val MasroufiOnSurfaceDark = Color(0xFFF8FAFC)
-val MasroufiOnSurfaceVariantDark = Color(0xFFC8D1E3)
-val MasroufiOutlineVariantDark = Color(0xFF2B3142)
-val MasroufiPrimaryDark = Color(0xFFB8ADFF)
-val MasroufiPrimaryBrightDark = Color(0xFFD6CEFF)
-val MasroufiPrimaryContainerDark = Color(0xFF28234A)
-val MasroufiOnPrimaryContainerDark = Color(0xFFF2EFFF)
-val MasroufiErrorDark = Color(0xFFFB7185)
-val MasroufiErrorContainerDark = Color(0xFF881337)
+// Dark Palette — Strict 3-Level Tonal Hierarchy (#0B0F14 -> #131922 -> #1B2330)
+val MasroufiSurfaceDark = Color(0xFF0B0F14)
+val MasroufiSurfaceContainerDark = Color(0xFF131922)
+val MasroufiSurfaceContainerHighDark = Color(0xFF1B2330)
+val MasroufiSurfaceContainerHighestDark = Color(0xFF232D3D)
+val MasroufiOnSurfaceDark = Color(0xFFF3F6FA)
+val MasroufiOnSurfaceVariantDark = Color(0xFF9AA8BC)
+val MasroufiBorderSubtleDark = Color.White.copy(alpha = 0.06f)
+val MasroufiOutlineVariantDark = MasroufiBorderSubtleDark
+val MasroufiPrimaryDark = Color(0xFF22C58B)
+val MasroufiPrimaryBrightDark = Color(0xFF5CE1B0)
+val MasroufiPrimaryContainerDark = Color(0xFF133329)
+val MasroufiOnPrimaryContainerDark = Color(0xFFD5F9EA)
+val MasroufiErrorDark = Color(0xFFF45B69)
+val MasroufiErrorContainerDark = Color(0xFF4C1721)
 
-// Light Palette — Crisp Alabaster & Pure White Cards with Indigo (#5546C7)
-val MasroufiSurfaceLight = Color(0xFFF5F6FA)
+// Light Palette — Matching 3-Level Neutral Hierarchy (#F6F8FB -> #FFFFFF -> #EEF2F7)
+val MasroufiSurfaceLight = Color(0xFFF6F8FB)
 val MasroufiSurfaceContainerLight = Color(0xFFFFFFFF)
-val MasroufiSurfaceContainerHighLight = Color(0xFFEEF1F8)
-val MasroufiSurfaceContainerHighestLight = Color(0xFFE2E7F2)
+val MasroufiSurfaceContainerHighLight = Color(0xFFEEF2F7)
+val MasroufiSurfaceContainerHighestLight = Color(0xFFE3E9F1)
 val MasroufiOnSurfaceLight = Color(0xFF0F172A)
-val MasroufiOnSurfaceVariantLight = Color(0xFF334155)
-val MasroufiOutlineVariantLight = Color(0xFFCBD5E1)
-val MasroufiPrimaryLight = Color(0xFF5546C7)
-val MasroufiPrimaryContainerLight = Color(0xFFEAE6FF)
-val MasroufiOnPrimaryContainerLight = Color(0xFF1F1659)
-val MasroufiErrorLight = Color(0xFFE11D48)
-val MasroufiErrorContainerLight = Color(0xFFFFE4E6)
+val MasroufiOnSurfaceVariantLight = Color(0xFF475569)
+val MasroufiBorderSubtleLight = Color.Black.copy(alpha = 0.06f)
+val MasroufiOutlineVariantLight = MasroufiBorderSubtleLight
+val MasroufiPrimaryLight = Color(0xFF0A734E)
+val MasroufiPrimaryContainerLight = Color(0xFFD9F7EB)
+val MasroufiOnPrimaryContainerLight = Color(0xFF063C29)
+val MasroufiErrorLight = Color(0xFFC93545)
+val MasroufiErrorContainerLight = Color(0xFFFEE4E7)
 
-// Indigo Accent Tokens (kept with compatible aliases for existing call sites)
-val VyxelPeriwinkle = Color(0xFFB8ADFF)
-val VyxelOnPeriwinkle = Color(0xFF1B1347)
-val VyxelCardDark = Color(0xFF131620)
-val VyxelPillDark = Color(0xFF1E2230)
-val VyxelPillBorderDark = Color(0xFF2B3142)
+// Compatible Aliases aligned to the 3-level hierarchy
+val VyxelPeriwinkle = Color(0xFF22C58B)
+val VyxelOnPeriwinkle = Color(0xFF052B1D)
+val VyxelCardDark = Color(0xFF131922)
+val VyxelPillDark = Color(0xFF1B2330)
+val VyxelPillBorderDark = MasroufiBorderSubtleDark
 
-// Semantic Accents (Income, Expense, Transfer, Warning)
-val AccentIndigo = Color(0xFFB8ADFF)
+// Strict Semantic Accents — Emerald, Amber, Muted Crimson (financial state, alerts, primary CTAs)
+val AccentIndigo = Color(0xFF7C8CF8)
 val AccentSkyBlue = Color(0xFF38BDF8)
 val AccentAmber = Color(0xFFF59E0B)
-val AccentEmerald = Color(0xFF10B981)
-val AccentCoral = Color(0xFFF43F5E)
+val AccentEmerald = Color(0xFF22C58B)
+val AccentCoral = Color(0xFFF45B69)
+val AccentCrimson = Color(0xFFF45B69)
 val AccentViolet = Color(0xFF8B5CF6)
-val AccentTeal = Color(0xFF14B8A6)
+val AccentTeal = Color(0xFF22C58B)
 val AccentMagenta = Color(0xFFEC4899)
 
+fun subtleBorderColor(isDark: Boolean): Color =
+    if (isDark) MasroufiBorderSubtleDark else MasroufiBorderSubtleLight
+
 fun semanticIncomeColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFF34D399) else Color(0xFF047857)
+    if (isDark) Color(0xFF22C58B) else Color(0xFF0A734E)
 
 fun semanticExpenseColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    if (isDark) Color(0xFFF45B69) else Color(0xFFC93545)
 
 fun semanticTransferColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB8ADFF) else Color(0xFF5546C7)
+    if (isDark) Color(0xFF8FA8C8) else Color(0xFF3B5A80)
 
 fun semanticWarningColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
 
 /**
  * Visual identity for a transaction category or budget envelope:

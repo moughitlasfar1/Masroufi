@@ -73,6 +73,9 @@ fun fontFamilyForLanguage(language: String): FontFamily {
     return if (norm == "ar" || norm == "darija") ReadexProArabic else PlusJakartaSans
 }
 
+val TextStyle.tabular: TextStyle
+    get() = copy(fontFeatureSettings = "tnum")
+
 fun typographyForLanguage(language: String = "fr"): Typography {
     val norm = language.trim().lowercase()
     val isArabic = norm == "ar" || norm == "darija"
@@ -83,96 +86,111 @@ fun typographyForLanguage(language: String = "fr"): Typography {
         displayLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 46.sp,
-            lineHeight = 52.sp,
-            letterSpacing = if (isArabic) 0.sp else (-1.0).sp
+            fontSize = 44.sp,
+            lineHeight = 50.sp,
+            letterSpacing = if (isArabic) 0.sp else (-1.0).sp,
+            fontFeatureSettings = "tnum"
         ),
         displayMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 36.sp,
-            lineHeight = 42.sp,
-            letterSpacing = if (isArabic) 0.sp else (-0.8).sp
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
+            letterSpacing = if (isArabic) 0.sp else (-0.7).sp,
+            fontFeatureSettings = "tnum"
         ),
         displaySmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            letterSpacing = if (isArabic) 0.sp else (-0.5).sp
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
+            letterSpacing = if (isArabic) 0.sp else (-0.4).sp,
+            fontFeatureSettings = "tnum"
         ),
         headlineLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 28.sp,
-            lineHeight = 34.sp
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            fontFeatureSettings = "tnum"
         ),
         headlineMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            lineHeight = 30.sp
+            fontSize = 22.sp,
+            lineHeight = 28.sp,
+            fontFeatureSettings = "tnum"
         ),
         headlineSmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            lineHeight = 26.sp
+            fontSize = 19.sp,
+            lineHeight = 25.sp,
+            fontFeatureSettings = "tnum"
         ),
         titleLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            lineHeight = 26.sp
+            fontSize = 19.sp,
+            lineHeight = 25.sp,
+            fontFeatureSettings = "tnum"
         ),
         titleMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp,
-            lineHeight = 22.sp
+            lineHeight = 22.sp,
+            fontFeatureSettings = "tnum"
         ),
         titleSmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
+            fontFeatureSettings = "tnum"
         ),
         bodyLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = if (isArabic) 16.sp else 15.sp,
-            lineHeight = 23.sp
+            lineHeight = 23.sp,
+            fontFeatureSettings = "tnum"
         ),
         bodyMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = if (isArabic) 14.sp else 13.5.sp,
-            lineHeight = 20.sp
+            lineHeight = 20.sp,
+            fontFeatureSettings = "tnum"
         ),
         bodySmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Normal,
             fontSize = minBodySmall,
-            lineHeight = 18.sp
+            lineHeight = 18.sp,
+            fontFeatureSettings = "tnum"
         ),
         labelLarge = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.Bold,
             fontSize = 13.sp,
-            lineHeight = 18.sp
+            lineHeight = 18.sp,
+            fontFeatureSettings = "tnum"
         ),
         labelMedium = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.5.sp,
-            lineHeight = 17.sp
+            lineHeight = 17.sp,
+            fontFeatureSettings = "tnum"
         ),
         labelSmall = TextStyle(
             fontFamily = family,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             lineHeight = 16.sp,
-            letterSpacing = if (isArabic) 0.sp else 0.3.sp
+            letterSpacing = if (isArabic) 0.sp else 0.2.sp,
+            fontFeatureSettings = "tnum"
         )
     )
 }
