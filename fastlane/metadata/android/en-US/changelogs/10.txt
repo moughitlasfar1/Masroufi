@@ -1,0 +1,4 @@
+- Redesigned Material 3 Expressive Dark and Light themes with tabular numerals and high-contrast typography.
+- New 100% on-device 4-slot Adaptive Home (Accueil) with mood-aware hero card, auto-collapsing action queue, Top-3 dynamic modules, and TopAppBar Pin/Auto/Hide customization.
+- Integrated center Quick-Add (+) button in the floating bottom bar (tap to add, long-press for voice) with improved scroll clearance.
+- Polished Activity (flat recent day headers, always-visible search) and Plan (3 grouped sections, compact empty Daret chip).

@@ -1,0 +1,4 @@
+- Refonte Material 3 Expressive (thèmes Sombre et Clair), chiffres tabulaires et contraste amélioré.
+- Nouvel Accueil adaptatif 100 % local en 4 blocs : carte principale selon votre état financier, file d'actions automatique, Top 3 modules dynamiques et personnalisation Épingler/Auto/Masquer.
+- Bouton d'ajout rapide (+) intégré au centre de la barre flottante (appui simple pour ajouter, appui long pour la voix).
+- Activité (en-têtes directs et recherche visible) et Plan (3 sections claires, puce Daret compacte) simplifiés.
