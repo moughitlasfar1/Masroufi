@@ -141,6 +141,38 @@ fun AddFinancialItemSheet(
         )
     }
 
+    // Daily fixed charges state (itemType == "bill")
+    var billFrequency by remember {
+        mutableStateOf(existingItem?.frequency ?: com.example.domain.FixedChargeFrequency.MONTHLY)
+    }
+    var billUnitAmountText by remember {
+        mutableStateOf(
+            existingItem?.unitAmountCentimes?.takeIf { it > 0L }?.let {
+                Money.fromCentimes(it).toEditableString()
+            }.orEmpty()
+        )
+    }
+    var billTripsPerDay by remember {
+        mutableStateOf((existingItem?.tripsPerDay ?: 1).coerceIn(1, 2))
+    }
+    var billActiveDaysMask by remember {
+        mutableStateOf(
+            existingItem?.activeDaysMask?.takeIf { it > 0 }
+                ?: com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
+        )
+    }
+    var selectedBillEnvelopeKey by remember {
+        mutableStateOf(
+            existingItem?.resolvedBillEnvelopeKey(state.envelopes.map { it.config })
+                ?: state.envelopes.firstOrNull { it.config.key == "charges" }?.config?.key
+                ?: state.envelopes.firstOrNull()?.config?.key
+                ?: "charges"
+        )
+    }
+    val dailyStrings = remember(state.profile.language) {
+        DailyFixedChargeStrings.forLang(state.profile.language)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -155,13 +187,13 @@ fun AddFinancialItemSheet(
         ) {
             val isEditing = existingAccount != null || existingItem != null
             val title = when (itemType) {
-                "account" -> if (isEditing) "Modifier le Compte" else "Nouveau Compte (Cash / Banque / Wallet)"
+                "account" -> if (isEditing) "Modifier le compte" else "Nouveau compte (Cash / Banque / Wallet)"
                 "daret" -> if (isEditing) "Modifier la Daret" else "Nouvelle Daret (Jam3iya)"
                 "debt" -> if (isEditing) "Modifier Sellef (Crédit / Dette)" else "Nouveau Sellef (Crédit / Dette)"
-                "seasonal" -> if (isEditing) "Modifier Enveloppe Saisonnière" else "Enveloppe Saisonnière (Ramadan, Aïd, Rentrée)"
-                "bill" -> if (isEditing) "Modifier Facture Récurrente" else "Nouvelle Facture Récurrente"
-                "preset" -> if (isEditing) "Modifier Achat Rapide (1-Tap)" else "Nouveau Bouton d'Achat Rapide"
-                else -> if (isEditing) "Modifier Objectif d'Épargne" else "Nouvel Objectif d'Épargne"
+                "seasonal" -> if (isEditing) "Modifier enveloppe saisonnière" else "Enveloppe saisonnière (Ramadan, Aïd, Rentrée)"
+                "bill" -> if (isEditing) dailyStrings.editFixedChargeTitle else dailyStrings.newFixedChargeTitle
+                "preset" -> if (isEditing) "Modifier achat rapide (1-Tap)" else "Nouveau bouton d'achat rapide"
+                else -> if (isEditing) "Modifier objectif d'épargne" else "Nouvel objectif d'épargne"
             }
             Text(
                 text = title,
@@ -169,7 +201,7 @@ fun AddFinancialItemSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            if (itemType == "bill") {
+            if (itemType == "bill" && !billFrequency.isDaily) {
                 val billTemplates = remember { PayCycleEngine.moroccanBillTemplates() }
                 Text(
                     text = "Modèles rapides Maroc (Lydec, Redal, Amendis, ONEE, IAM, Inwi, Orange, Loyer) :",
@@ -226,25 +258,31 @@ fun AddFinancialItemSheet(
                 onValueChange = { name = it },
                 label = { Text(if (itemType == "debt") "Nom de la personne (Qui ?)" else "Nom") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("input_financial_item_name")
             )
 
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it },
-                label = {
-                    Text(
-                        when (itemType) {
-                            "account" -> "Solde initial ($cur)"
-                            "daret" -> "Cotisation mensuelle ($cur)"
-                            else -> "Montant ($cur)"
-                        }
-                    )
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (itemType != "bill" || !billFrequency.isDaily) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = {
+                        Text(
+                            when (itemType) {
+                                "account" -> "Solde initial ($cur)"
+                                "daret" -> "Cotisation mensuelle ($cur)"
+                                else -> "Montant ($cur)"
+                            }
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_financial_item_amount")
+                )
+            }
 
             if (itemType == "account") {
                 Text(text = "Type de compte :", style = MaterialTheme.typography.labelLarge)
@@ -334,13 +372,55 @@ fun AddFinancialItemSheet(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else if (itemType == "bill") {
-                OutlinedTextField(
-                    value = dayOrTurnText,
-                    onValueChange = { dayOrTurnText = it },
-                    label = { Text("Jour d'échéance du mois (1-31)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                FixedChargeFrequencySection(
+                    lang = state.profile.language,
+                    currencySymbol = cur,
+                    isDark = state.profile.isDarkTheme,
+                    activeWindow = state.activeWindow,
+                    envelopes = state.envelopes.map { it.config },
+                    selectedEnvelopeKey = selectedBillEnvelopeKey,
+                    onSelectEnvelopeKey = { selectedBillEnvelopeKey = it },
+                    frequency = billFrequency,
+                    onSelectFrequency = { nextFreq ->
+                        billFrequency = nextFreq
+                        when (nextFreq) {
+                            com.example.domain.FixedChargeFrequency.DAILY_WEEKDAYS ->
+                                billActiveDaysMask = com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
+                            com.example.domain.FixedChargeFrequency.DAILY_ALL ->
+                                billActiveDaysMask = com.example.domain.DailyFixedChargeCalculator.MASK_ALL_DAYS
+                            com.example.domain.FixedChargeFrequency.CUSTOM_DAYS ->
+                                if (billActiveDaysMask == 0) {
+                                    billActiveDaysMask = com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
+                                }
+                            com.example.domain.FixedChargeFrequency.MONTHLY -> Unit
+                        }
+                    },
+                    unitAmountText = billUnitAmountText,
+                    onUnitAmountChange = { billUnitAmountText = it },
+                    tripsPerDay = billTripsPerDay,
+                    onSelectTripsPerDay = { billTripsPerDay = it },
+                    activeDaysMask = billActiveDaysMask,
+                    onToggleDayBit = { dayIdx ->
+                        val baseMask = com.example.domain.DailyFixedChargeCalculator.effectiveMask(
+                            billFrequency,
+                            billActiveDaysMask
+                        )
+                        val updatedMask = com.example.domain.DailyFixedChargeCalculator.toggleDayBit(baseMask, dayIdx)
+                        billActiveDaysMask = updatedMask
+                        if (billFrequency != com.example.domain.FixedChargeFrequency.CUSTOM_DAYS) {
+                            billFrequency = com.example.domain.FixedChargeFrequency.CUSTOM_DAYS
+                        }
+                    }
                 )
+                if (!billFrequency.isDaily) {
+                    OutlinedTextField(
+                        value = dayOrTurnText,
+                        onValueChange = { dayOrTurnText = it },
+                        label = { Text("Jour d'échéance du mois (1-31)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             } else if (itemType == "debt") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
@@ -433,10 +513,40 @@ fun AddFinancialItemSheet(
                     }
                 }
 
+                val isDailyBill = itemType == "bill" && billFrequency.isDaily
+                val effectiveDailyMask = com.example.domain.DailyFixedChargeCalculator.effectiveMask(
+                    billFrequency,
+                    billActiveDaysMask
+                )
+                val parsedDailyUnitCentimes = if (isDailyBill) {
+                    MoneyParser.parseMoroccanAmountToCentimes(billUnitAmountText) ?: 0L
+                } else 0L
+                val canSave = if (isDailyBill) {
+                    name.trim().isNotEmpty() && parsedDailyUnitCentimes > 0L && effectiveDailyMask != 0
+                } else {
+                    val parsedAmt = MoneyParser.parseMoroccanAmountToCentimes(amountText) ?: 0L
+                    name.trim().isNotEmpty() && (parsedAmt > 0L || itemType == "account")
+                }
+
                 Button(
+                    enabled = canSave,
                     onClick = {
                         val n = name.trim()
-                        val amt = MoneyParser.parseMoroccanAmountToCentimes(amountText)?.let { Money.fromCentimes(it) } ?: Money.ZERO
+                        val amt = if (isDailyBill) {
+                            val activeDays = com.example.domain.DailyFixedChargeCalculator.activeDaysInCycle(
+                                state.activeWindow,
+                                effectiveDailyMask
+                            )
+                            Money.fromCentimes(
+                                com.example.domain.DailyFixedChargeCalculator.monthlyEstimatedCentimes(
+                                    unitAmountCentimes = parsedDailyUnitCentimes,
+                                    tripsPerDay = billTripsPerDay,
+                                    activeDays = activeDays
+                                )
+                            )
+                        } else {
+                            MoneyParser.parseMoroccanAmountToCentimes(amountText)?.let { Money.fromCentimes(it) } ?: Money.ZERO
+                        }
                         if (n.isNotEmpty() && (amt.isPositive || itemType == "account")) {
                             if (itemType == "account") {
                                 onSaveAccount(
@@ -468,6 +578,7 @@ fun AddFinancialItemSheet(
                                         name = n,
                                         subtitle = when (itemType) {
                                             "preset" -> selectedPresetEnvelopeKey
+                                            "bill" -> selectedBillEnvelopeKey
                                             "daret", "debt" -> itemSubtitleText.trim().ifBlank { existingItem?.subtitle ?: "" }
                                             else -> existingItem?.subtitle?.ifBlank { n } ?: n
                                         },
@@ -484,7 +595,11 @@ fun AddFinancialItemSheet(
                                                 if (clean.isNotBlank()) "$clean|pot_collected".take(250) else "pot_collected"
                                             } else dateOrDirText
                                             else -> dateOrDirText
-                                        }
+                                        },
+                                        frequency = if (itemType == "bill") billFrequency else com.example.domain.FixedChargeFrequency.MONTHLY,
+                                        unitAmountCentimes = if (isDailyBill) parsedDailyUnitCentimes else null,
+                                        tripsPerDay = if (isDailyBill) billTripsPerDay else 1,
+                                        activeDaysMask = if (isDailyBill) effectiveDailyMask else com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
                                     )
                                 )
                             }
@@ -494,6 +609,7 @@ fun AddFinancialItemSheet(
                     modifier = Modifier
                         .weight(2f)
                         .height(52.dp)
+                        .testTag("btn_save_financial_item")
                 ) {
                     Text(itemStrings.saveBtn, fontWeight = FontWeight.ExtraBold)
                 }

@@ -497,12 +497,41 @@ object CashFlowForecastEngine {
             }
         }
 
-        // 2. Unmigrated legacy bills from financial_items (ONLY when not covered by a RecurringRule)
+        // 2. Unmigrated legacy bills & daily fixed charges from financial_items
         for (item in legacyFinancialItems) {
             if (item.itemType != "bill") continue
-            if (!item.amount.isPositive) continue
             if (item.id.isNotBlank() && item.id in coveredLegacyBillIds) continue
 
+            if (item.isDailyFixedCharge) {
+                val dailyCost = item.resolvedDailyCost()
+                if (!dailyCost.isPositive) continue
+                val startEpoch = PayCycleEngine.parseEpochDays(windowStartIso)
+                val endEpoch = PayCycleEngine.parseEpochDays(windowEndIso)
+                var dayEpoch = startEpoch
+                while (dayEpoch <= endEpoch) {
+                    val dayIso = PayCycleEngine.epochDaysToIso(dayEpoch)
+                    if (DailyFixedChargeCalculator.isActiveOnDate(item.frequency, item.activeDaysMask, dayIso)) {
+                        val occKey = DailyFixedChargeCalculator.dailyOccurrenceKey(item.id, dayIso)
+                        if (occKey !in postedKeys) {
+                            events.add(
+                                ForecastScheduledEvent(
+                                    id = occKey,
+                                    title = item.name.ifBlank { "Charge journalière" },
+                                    isoDate = dayIso,
+                                    amount = dailyCost,
+                                    isInflow = false,
+                                    source = ForecastEventSource.LEGACY_BILL,
+                                    occurrenceKey = occKey
+                                )
+                            )
+                        }
+                    }
+                    dayEpoch++
+                }
+                continue
+            }
+
+            if (!item.amount.isPositive) continue
             val paidCycles = item.dateOrCycle.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet()
             if (activeWindow.cycleKey in paidCycles) continue
 

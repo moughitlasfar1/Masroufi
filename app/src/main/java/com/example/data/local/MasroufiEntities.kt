@@ -110,7 +110,14 @@ data class FinancialItemEntity(
     val extraInt: Int = 0,
     val dateOrCycle: String = "",
     val createdAtEpochMs: Long = 0L,
-    val updatedAtEpochMs: Long = 0L
+    val updatedAtEpochMs: Long = 0L,
+    @ColumnInfo(defaultValue = "MONTHLY")
+    val frequency: String = "MONTHLY",
+    val unitAmountCentimes: Long? = null,
+    @ColumnInfo(defaultValue = "1")
+    val tripsPerDay: Int = 1,
+    @ColumnInfo(defaultValue = "31")
+    val activeDaysMask: Int = 31
 )
 
 @Entity(

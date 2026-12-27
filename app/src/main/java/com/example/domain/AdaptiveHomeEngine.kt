@@ -305,7 +305,9 @@ object AdaptiveHomeEngine {
         todayIso: String
     ): List<Pair<FinancialItem, Int>> {
         val todayDay = todayIso.takeLast(2).toIntOrNull() ?: 1
-        val unpaidBills = state.bills.filter { it.dateOrCycle != state.activeWindow.cycleKey }
+        val unpaidBills = state.bills.filter {
+            !it.isDailyFixedCharge && !PayCycleEngine.isBillPaidInCycle(it, state.activeWindow.cycleKey)
+        }
         val result = mutableListOf<Pair<FinancialItem, Int>>()
 
         val reminderBillIds = state.smartReminders

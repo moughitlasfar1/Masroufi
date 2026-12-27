@@ -33,7 +33,7 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         TagEntity::class,
         TransactionTagCrossRefEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class MasroufiDatabase : RoomDatabase() {
@@ -265,6 +265,8 @@ abstract class MasroufiDatabase : RoomDatabase() {
         val MIGRATION_4_5: Migration = MasroufiDatabaseMigrations.MIGRATION_4_5
 
         val MIGRATION_5_6: Migration = MasroufiDatabaseMigrations.MIGRATION_5_6
+
+        val MIGRATION_6_7: Migration = MasroufiDatabaseMigrations.MIGRATION_6_7
     }
 }
 
@@ -377,7 +379,8 @@ object MasroufiDatabaseProvider {
                 MasroufiDatabase.MIGRATION_2_3,
                 MasroufiDatabase.MIGRATION_3_4,
                 MasroufiDatabase.MIGRATION_4_5,
-                MasroufiDatabase.MIGRATION_5_6
+                MasroufiDatabase.MIGRATION_5_6,
+                MasroufiDatabase.MIGRATION_6_7
             )
             if (customFactory != null) {
                 passphrase.fill(0)

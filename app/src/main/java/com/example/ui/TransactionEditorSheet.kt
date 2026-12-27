@@ -103,6 +103,7 @@ fun TransactionEditorSheet(
     availableTags: List<TagItem> = state.tags,
     onCreateTag: ((String, String, (Result<TagItem>) -> Unit) -> Unit)? = null,
     onLaunchMoonshineVoice: (() -> Unit)? = null,
+    onLogDailyFixedCharge: ((com.example.data.FinancialItem, String) -> Unit)? = null,
     onSaveWithDetails: ((String, String, Money, String, String, String, String, String, String, List<TransactionSplitItem>, List<TagItem>, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -660,6 +661,41 @@ fun TransactionEditorSheet(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
+                }
+                if (existingTx == null && state.todayPlannedDailyCharges.isNotEmpty()) {
+                    DailyFixedChargesQuickRow(
+                        items = state.todayPlannedDailyCharges,
+                        currencySymbol = cur,
+                        lang = lang,
+                        isDark = state.profile.isDarkTheme,
+                        hideAmounts = state.hideAmounts,
+                        onLogCharge = { entry ->
+                            if (onLogDailyFixedCharge != null) {
+                                onLogDailyFixedCharge(entry.bill, selectedAccountId)
+                            } else {
+                                val envLabel = state.envelopes
+                                    .firstOrNull { it.config.key == entry.envelopeKey }
+                                    ?.config
+                                    ?.localizedName(lang)
+                                    ?: entry.envelopeKey
+                                val amtStr = if (entry.dailyCost.centimes % 100L == 0L) {
+                                    (entry.dailyCost.centimes / 100L).toString()
+                                } else {
+                                    entry.dailyCost.toCanonicalDecimalString()
+                                }
+                                tryCommitTransaction(
+                                    overrideCategory = envLabel,
+                                    overrideEnvKey = entry.envelopeKey,
+                                    overrideAmountText = amtStr,
+                                    overrideDesc = entry.bill.name,
+                                    overrideAccountId = selectedAccountId,
+                                    ignoreDuplicateCheck = true
+                                )
+                            }
+                        },
+                        containerTestTag = "quick_add_daily_charges_row",
+                        chipTagPrefix = "quick_add_daily_charge"
+                    )
                 }
             }
 

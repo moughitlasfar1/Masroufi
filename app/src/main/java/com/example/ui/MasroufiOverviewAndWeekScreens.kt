@@ -302,6 +302,7 @@ fun OverviewScreen(
     onPayDaret: (FinancialItem) -> Unit = {},
     onSettleDebt: (FinancialItem) -> Unit = {},
     onDeleteDuplicateTransaction: (TransactionItem) -> Unit = {},
+    onLogDailyFixedCharge: (FinancialItem) -> Unit = {},
     nowHourOfDayOverride: Int? = null
 ) {
     val cur = state.customPrefs.currencySymbol.ifBlank { "DH" }
@@ -438,6 +439,23 @@ fun OverviewScreen(
                 strings = strings,
                 onToggleHideAmounts = onToggleHideAmounts
             )
+        }
+
+        // Auto-collapsing 1-Tap Daily Fixed Charges strip (appears only when daily fixed charges apply today)
+        if (state.todayPlannedDailyCharges.isNotEmpty()) {
+            item(key = "slot_1b_daily_fixed_charges") {
+                DailyFixedChargesQuickRow(
+                    items = state.todayPlannedDailyCharges,
+                    currencySymbol = cur,
+                    lang = lang,
+                    isDark = isDark,
+                    hideAmounts = hide,
+                    onLogCharge = { entry -> onLogDailyFixedCharge(entry.bill) },
+                    containerTestTag = "accueil_daily_charges_strip",
+                    chipTagPrefix = "accueil_daily_charge",
+                    modifier = Modifier.animateItem(placementSpec = ExpressiveMotion.adaptiveSpring())
+                )
+            }
         }
 
         // Slot 2: Auto-Collapsing Action Queue (bank SMS, overdue bills, suspected duplicates)

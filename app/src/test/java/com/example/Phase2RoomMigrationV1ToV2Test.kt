@@ -292,7 +292,8 @@ class Phase2RoomMigrationV1ToV2Test {
                 MasroufiDatabase.MIGRATION_2_3,
                 MasroufiDatabase.MIGRATION_3_4,
                 MasroufiDatabase.MIGRATION_4_5,
-                MasroufiDatabase.MIGRATION_5_6
+                MasroufiDatabase.MIGRATION_5_6,
+                MasroufiDatabase.MIGRATION_6_7
             )
             .allowMainThreadQueries()
             .build()

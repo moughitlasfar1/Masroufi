@@ -226,6 +226,12 @@ object BackupV3Codec {
                         put("dayOrTurn", item.dayOrTurn)
                         put("extraInt", item.extraInt)
                         put("dateOrCycle", item.dateOrCycle)
+                        if (item.itemType == "bill" && item.frequency.isDaily) {
+                            put("frequency", item.frequency.storageKey)
+                            item.unitAmountCentimes?.let { put("unitAmountCentimes", it) }
+                            put("tripsPerDay", item.tripsPerDay)
+                            put("activeDaysMask", item.activeDaysMask)
+                        }
                     }
                 )
             }
@@ -685,6 +691,34 @@ object BackupV3Codec {
             val extraInt = readExactInt(itObj, "extraInt", 0, 366, "financialItem.extraInt", defaultValue = 0)
             val dateOrCycle = itObj.optString("dateOrCycle", "")
             require(dateOrCycle.length <= 250) { "dateOrCycle trop long pour '$id'." }
+            val frequency = com.example.domain.FixedChargeFrequency.fromStorage(
+                itObj.optString("frequency", "MONTHLY")
+            )
+            val unitAmountCentimes = if (itObj.has("unitAmountCentimes") && !itObj.isNull("unitAmountCentimes")) {
+                readExactCentimes(
+                    itObj,
+                    "unitAmountCentimes",
+                    Money.ZERO.centimes,
+                    Money.MAX_STORABLE.centimes,
+                    "financialItem.unitAmountCentimes"
+                ).centimes
+            } else null
+            val tripsPerDay = readExactInt(
+                itObj,
+                "tripsPerDay",
+                1,
+                com.example.domain.DailyFixedChargeCalculator.MAX_TRIPS_PER_DAY,
+                "financialItem.tripsPerDay",
+                defaultValue = 1
+            )
+            val activeDaysMask = readExactInt(
+                itObj,
+                "activeDaysMask",
+                0,
+                com.example.domain.DailyFixedChargeCalculator.MASK_ALL_DAYS,
+                "financialItem.activeDaysMask",
+                defaultValue = com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
+            )
             itemsList.add(
                 FinancialItem(
                     id = id,
@@ -697,7 +731,11 @@ object BackupV3Codec {
                     daretMembers = daretMembersVal,
                     dayOrTurn = dayOrTurn,
                     extraInt = extraInt,
-                    dateOrCycle = dateOrCycle
+                    dateOrCycle = dateOrCycle,
+                    frequency = frequency,
+                    unitAmountCentimes = unitAmountCentimes,
+                    tripsPerDay = tripsPerDay,
+                    activeDaysMask = activeDaysMask
                 )
             )
         }

@@ -859,6 +859,20 @@ data class WeeklyBreakdownResult(
     val weekLabel: String
 )
 
+/**
+ * Planned daily fixed charge active on the current date, surfaced for 1-tap Quick-Add & Accueil.
+ */
+data class TodayDailyChargeItem(
+    val bill: FinancialItem,
+    val dailyCost: Money,
+    val envelopeKey: String,
+    val isLoggedToday: Boolean,
+    val loggedInCycle: Money,
+    val plannedInCycle: Money,
+    val loggedDaysCount: Int,
+    val plannedDaysCount: Int
+)
+
 data class DashboardState(
     val isLoading: Boolean = true,
     val profile: UserProfile = UserProfile(),
@@ -925,6 +939,7 @@ data class DashboardState(
     val filterState: FilterState = FilterState(),
     val whatIfState: WhatIfSimulatorState = WhatIfSimulatorState(),
     val tags: List<TagItem> = emptyList(),
+    val todayPlannedDailyCharges: List<TodayDailyChargeItem> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -1297,6 +1312,18 @@ class MasroufiViewModel(
         val netWorth = computedNetWorthSnapshot.totalLiquidAssets
 
         val sortedEnvelopes = envs.sortedByDescending { it.hasCap }.sortedByDescending { it.percentage }
+        val bills = finItems
+            .filter { it.itemType == "bill" }
+            .map { bill ->
+                if (bill.isDailyFixedCharge) {
+                    val computedCycleCentimes = com.example.domain.DailyFixedChargeCalculator.effectiveCycleAmountCentimes(bill, window)
+                    bill.copy(amount = Money.fromCentimes(computedCycleCentimes))
+                } else {
+                    bill
+                }
+            }
+            .sortedWith(compareBy<FinancialItem> { !it.isDailyFixedCharge }.thenBy { it.dayOrTurn })
+
         val envelopeStatuses = PayCycleEngine.computeEnvelopes(
             envelopes = sortedEnvelopes,
             baseBudget = profile.baseBudget,
@@ -1304,7 +1331,8 @@ class MasroufiViewModel(
             currentWindow = window,
             previousWindow = prevWindow,
             allTransactions = txs,
-            maxDateIso = todayIso
+            maxDateIso = todayIso,
+            bills = bills
         )
 
         val cycleTxs = txs.filter { PayCycleEngine.isInWindow(it.isoDate, window) }
@@ -1348,15 +1376,24 @@ class MasroufiViewModel(
         )
         val remaining = totalAvailable - cycleExpenses
 
-        val bills = finItems.filter { it.itemType == "bill" }.sortedBy { it.dayOrTurn }
         val goals = finItems.filter { it.itemType == "goal" }
         val debts = finItems.filter { it.itemType == "debt" }
         val darets = finItems.filter { it.itemType == "daret" }
         val seasonals = finItems.filter { it.itemType == "seasonal" }
 
-        val unpaidBills = bills.filter { !PayCycleEngine.isBillPaidInCycle(it, activeCycleKey) }
-            .map { it.amount }
-            .sumMoney()
+        val unpaidBills = bills.sumOf { bill ->
+            if (bill.isDailyFixedCharge) {
+                val prefix = com.example.domain.DailyFixedChargeCalculator.dailyOccurrencePrefix(bill.id)
+                val loggedCentimes = pastOrTodayCycleTxs
+                    .filter { it.type == "expense" && it.recurringOccurrenceKey.orEmpty().startsWith(prefix) }
+                    .sumOf { it.amount.centimes }
+                (bill.amount.centimes - loggedCentimes).coerceAtLeast(0L)
+            } else if (!PayCycleEngine.isBillPaidInCycle(bill, activeCycleKey)) {
+                bill.amount.centimes
+            } else {
+                0L
+            }
+        }.let { Money.fromCentimes(it) }
 
         // Count future-dated transactions in Safe-to-spend only as committed bills
         val committedBillsAndFuture = unpaidBills + futureCycleExpenses
@@ -1515,6 +1552,36 @@ class MasroufiViewModel(
             postedOccurrenceKeys = postedOccurrenceKeys,
             loansById = loansById
         )
+        val todayPlannedDailyCharges = bills
+            .filter { bill ->
+                bill.isDailyFixedCharge &&
+                    bill.resolvedDailyCost().isPositive &&
+                    com.example.domain.DailyFixedChargeCalculator.isActiveOnDate(
+                        bill.frequency,
+                        bill.activeDaysMask,
+                        todayIso
+                    )
+            }
+            .map { bill ->
+                val occKeyToday = com.example.domain.DailyFixedChargeCalculator.dailyOccurrenceKey(bill.id, todayIso)
+                val prefix = com.example.domain.DailyFixedChargeCalculator.dailyOccurrencePrefix(bill.id)
+                val loggedTxs = pastOrTodayCycleTxs.filter {
+                    it.type == "expense" && it.recurringOccurrenceKey.orEmpty().startsWith(prefix)
+                }
+                val mask = com.example.domain.DailyFixedChargeCalculator.effectiveMask(bill.frequency, bill.activeDaysMask)
+                val plannedDays = com.example.domain.DailyFixedChargeCalculator.activeDaysInCycle(window, mask)
+                TodayDailyChargeItem(
+                    bill = bill,
+                    dailyCost = bill.resolvedDailyCost(),
+                    envelopeKey = bill.resolvedBillEnvelopeKey(sortedEnvelopes),
+                    isLoggedToday = occKeyToday in postedOccurrenceKeys,
+                    loggedInCycle = Money.fromCentimes(loggedTxs.sumOf { it.amount.centimes }),
+                    plannedInCycle = bill.amount,
+                    loggedDaysCount = loggedTxs.size,
+                    plannedDaysCount = plannedDays
+                )
+            }
+
         val computedForecast = CashFlowForecastEngine.compute(
             netWorthSnapshot = computedNetWorthSnapshot,
             payCycleDay = profile.payCycleDay,
@@ -1522,7 +1589,12 @@ class MasroufiViewModel(
             horizon = activeHorizon,
             recurringRules = recurringRules,
             loans = loans,
-            legacyFinancialItems = finItems,
+            legacyFinancialItems = finItems.map { item ->
+                if (item.itemType == "bill" && item.isDailyFixedCharge) {
+                    val computedCycleCentimes = com.example.domain.DailyFixedChargeCalculator.effectiveCycleAmountCentimes(item, window)
+                    item.copy(amount = Money.fromCentimes(computedCycleCentimes))
+                } else item
+            },
             transactions = txs,
             activeWindowOverride = window
         )
@@ -1593,6 +1665,7 @@ class MasroufiViewModel(
             filterState = filter,
             whatIfState = whatIf,
             tags = userTags,
+            todayPlannedDailyCharges = todayPlannedDailyCharges,
             errorMessage = errMsg
         )
     }.stateIn(
@@ -2682,26 +2755,87 @@ class MasroufiViewModel(
     }
 
     fun payRecurringBill(bill: FinancialItem) {
-        val cycleKey = uiState.value.activeWindow.cycleKey
+        if (bill.isDailyFixedCharge) {
+            logDailyFixedChargeToday(bill)
+            return
+        }
+        val stateSnap = uiState.value
+        val cycleKey = stateSnap.activeWindow.cycleKey
         if (PayCycleEngine.isBillPaidInCycle(bill, cycleKey)) return
         val updatedCycles = (bill.dateOrCycle.split(",").filter { it.isNotBlank() } + cycleKey).distinct().joinToString(",")
         val updatedBill = bill.copy(dateOrCycle = updatedCycles, userId = currentUserId)
         val txId = "tx_bill_${bill.id}_$cycleKey"
-        val existingTx = uiState.value.allTransactions.find { it.id == txId }
+        val existingTx = stateSnap.allTransactions.find { it.id == txId }
+        val resolvedEnvKey = bill.resolvedBillEnvelopeKey(stateSnap.envelopes.map { it.config })
         val tx = TransactionItem(
             id = txId,
             userId = currentUserId,
             type = "expense",
             amount = bill.amount.coerceAtLeast(Money.fromDh(1)),
-            category = "charges",
-            envelopeKey = "charges",
-            accountId = "acc_bank",
+            category = resolvedEnvKey,
+            envelopeKey = resolvedEnvKey,
+            accountId = stateSnap.accounts.firstOrNull { it.account.kind == "bank" }?.account?.id
+                ?: stateSnap.accounts.firstOrNull()?.account?.id
+                ?: "acc_bank",
             desc = bill.name,
             isoDate = PayCycleEngine.todayIso(),
-            createdAtEpochMs = existingTx?.createdAtEpochMs ?: 0L
+            createdAtEpochMs = existingTx?.createdAtEpochMs ?: 0L,
+            recurringOccurrenceKey = "bill_pay_${bill.id}_$cycleKey"
         )
         safeLaunch("payRecurringBill") {
             repository.upsertItemAndTransactionAtomically(updatedBill, tx)
+        }
+    }
+
+    /**
+     * 1-Tap daily fixed charge logger (Accueil daily strip & Quick-Add shortcut).
+     * Idempotent per `(billId, todayIso)` via `recurringOccurrenceKey` so double-taps never duplicate
+     * and the envelope pre-committed reserve is consumed cleanly with zero double-counting.
+     */
+    fun logDailyFixedChargeToday(
+        bill: FinancialItem,
+        accountIdOverride: String? = null,
+        amountOverride: Money? = null,
+        onDone: ((Boolean) -> Unit)? = null
+    ) {
+        val stateSnap = uiState.value
+        val todayIso = PayCycleEngine.todayIso()
+        val dailyCost = (amountOverride ?: bill.resolvedDailyCost()).takeIf { it.isPositive } ?: return
+        val occKey = com.example.domain.DailyFixedChargeCalculator.dailyOccurrenceKey(bill.id, todayIso)
+        if (stateSnap.allTransactions.any { it.recurringOccurrenceKey == occKey }) {
+            onDone?.invoke(false)
+            return
+        }
+        val envelopesList = stateSnap.envelopes.map { it.config }
+        val envKey = bill.resolvedBillEnvelopeKey(envelopesList)
+        val envLabel = envelopesList.firstOrNull { it.key == envKey }
+            ?.localizedName(stateSnap.profile.language)
+            ?: envKey
+        val targetAccId = accountIdOverride?.takeIf { it.isNotBlank() }
+            ?: stateSnap.accounts.firstOrNull { it.account.kind == "cash" }?.account?.id
+            ?: stateSnap.accounts.firstOrNull()?.account?.id
+            ?: "acc_cash"
+        val cleanName = bill.name.trim().ifBlank { envLabel }
+        val descLabel = if (bill.tripsPerDay >= 2 && !cleanName.contains("A/R", ignoreCase = true) && !cleanName.contains("2x", ignoreCase = true)) {
+            "$cleanName (${bill.tripsPerDay}x)"
+        } else {
+            cleanName
+        }
+        val tx = TransactionItem(
+            id = "tx_daily_${bill.id}_$todayIso",
+            userId = currentUserId,
+            type = "expense",
+            amount = dailyCost,
+            category = envLabel,
+            envelopeKey = envKey,
+            accountId = targetAccId,
+            desc = descLabel,
+            isoDate = todayIso,
+            recurringOccurrenceKey = occKey
+        )
+        safeLaunch("logDailyFixedChargeToday") {
+            repository.upsertTransaction(tx)
+            onDone?.invoke(true)
         }
     }
 

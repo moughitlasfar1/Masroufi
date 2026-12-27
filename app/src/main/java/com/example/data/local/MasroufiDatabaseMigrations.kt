@@ -529,6 +529,24 @@ object MasroufiDatabaseMigrations {
             db.execSQL("INSERT INTO `transactions_fts`(`transactions_fts`) VALUES('rebuild')")
         }
     }
+
+    /**
+     * Lossless Room v6 -> v7 migration:
+     * Adds daily fixed charge fields to `financial_items` with backward-compatible defaults so all
+     * existing bills migrate cleanly as `MONTHLY` with zero data loss:
+     * - `frequency TEXT NOT NULL DEFAULT 'MONTHLY'`
+     * - `unitAmountCentimes INTEGER DEFAULT NULL`
+     * - `tripsPerDay INTEGER NOT NULL DEFAULT 1`
+     * - `activeDaysMask INTEGER NOT NULL DEFAULT 31` (`0b0011111`, Mon..Fri)
+     */
+    val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `financial_items` ADD COLUMN `frequency` TEXT NOT NULL DEFAULT 'MONTHLY'")
+            db.execSQL("ALTER TABLE `financial_items` ADD COLUMN `unitAmountCentimes` INTEGER DEFAULT NULL")
+            db.execSQL("ALTER TABLE `financial_items` ADD COLUMN `tripsPerDay` INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("ALTER TABLE `financial_items` ADD COLUMN `activeDaysMask` INTEGER NOT NULL DEFAULT 31")
+        }
+    }
 }
 
 

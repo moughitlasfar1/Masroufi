@@ -1124,7 +1124,7 @@ fun BudgetAndDaretScreen(
                         animationSpec = ExpressiveMotion.snappySpring(),
                         label = "env_chevron_${envStatus.config.key}"
                     )
-                    val envRemaining = (envStatus.totalAvailable - envStatus.spent).coerceAtLeast(Money.ZERO)
+                    val envRemaining = envStatus.realAvailableRemaining.coerceAtLeast(Money.ZERO)
                     val envDailyPace = envRemaining.divideBy(daysLeft.toLong())
 
                     ExpressiveGlassSurface(
@@ -1216,6 +1216,17 @@ fun BudgetAndDaretScreen(
                                     color = activeAccent,
                                     trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     height = 6.dp
+                                )
+                            }
+
+                            if (envStatus.committedFixedCharges.isPositive) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                EnvelopeFixedChargesSummaryBlock(
+                                    envStatus = envStatus,
+                                    currencySymbol = cur,
+                                    lang = lang,
+                                    isDark = isDark,
+                                    hideAmounts = hide
                                 )
                             }
 
@@ -1739,9 +1750,26 @@ fun BudgetAndDaretScreen(
                     }
                 }
 
-                // Recurring Bills List
+                // Recurring Bills & Daily Fixed Charges List
+                val dailyBillStrings = remember(lang) { DailyFixedChargeStrings.forLang(lang) }
                 state.bills.forEach { bill ->
-                    val isPaid = PayCycleEngine.isBillPaidInCycle(bill, state.activeWindow.cycleKey)
+                    val isDaily = bill.isDailyFixedCharge
+                    val todayDailyEntry = if (isDaily) {
+                        state.todayPlannedDailyCharges.firstOrNull { it.bill.id == bill.id }
+                    } else null
+                    val isPaid = if (isDaily) {
+                        todayDailyEntry?.isLoggedToday == true
+                    } else {
+                        PayCycleEngine.isBillPaidInCycle(bill, state.activeWindow.cycleKey)
+                    }
+                    val billSubtitleText = if (isDaily) {
+                        val mask = com.example.domain.DailyFixedChargeCalculator.effectiveMask(bill.frequency, bill.activeDaysMask)
+                        val activeDays = com.example.domain.DailyFixedChargeCalculator.activeDaysInCycle(state.activeWindow, mask)
+                        val dailyCost = bill.resolvedDailyCost()
+                        "${fmt(dailyCost)} $cur/j · ${activeDays}j → ${fmt(bill.amount)} $cur/mois"
+                    } else {
+                        "-${fmt(bill.amount)} $cur · J${bill.dayOrTurn}"
+                    }
                     ExpressiveGlassSurface(
                         shape = RoundedCornerShape(18.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1749,6 +1777,7 @@ fun BudgetAndDaretScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
+                            .testTag("bill_row_${bill.id}")
                     ) {
                         Row(
                             modifier = Modifier
@@ -1763,8 +1792,8 @@ fun BudgetAndDaretScreen(
                                     style = MaterialTheme.typography.labelLarge
                                 )
                                 Text(
-                                    text = "-${fmt(bill.amount)} $cur · J${bill.dayOrTurn}",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = billSubtitleText,
+                                    style = MaterialTheme.typography.bodyMedium.tabular,
                                     fontSize = 12.sp,
                                     color = if (isPaid) incColor else expColor
                                 )
@@ -1775,11 +1804,15 @@ fun BudgetAndDaretScreen(
                                         onClick = { onPayBill(bill) },
                                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                     ) {
-                                        Text(strings.payBillBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (isDaily) dailyBillStrings.logTodayAction else strings.payBillBtn,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 } else {
                                     Text(
-                                        text = strings.paidBadgeLabel,
+                                        text = if (isDaily) dailyBillStrings.loggedTodayBadge else strings.paidBadgeLabel,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = incColor,
                                         fontWeight = FontWeight.Bold,

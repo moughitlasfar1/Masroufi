@@ -1449,6 +1449,9 @@ fun MainFeatureScreen(
                                                     viewModel.undoDeleteTransaction()
                                                 }
                                             }
+                                        },
+                                        onLogDailyFixedCharge = { bill ->
+                                            viewModel.logDailyFixedChargeToday(bill)
                                         }
                                     )
 
@@ -1831,6 +1834,13 @@ fun MainFeatureScreen(
                     onLaunchMoonshineVoice = {
                         activeSheet = ActiveSheet.None
                         startMoonshineWalkieTalkie()
+                    },
+                    onLogDailyFixedCharge = { bill, accId ->
+                        viewModel.logDailyFixedChargeToday(
+                            bill = bill,
+                            accountIdOverride = accId
+                        )
+                        activeSheet = ActiveSheet.None
                     }
                 )
 

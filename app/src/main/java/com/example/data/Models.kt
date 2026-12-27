@@ -381,17 +381,41 @@ data class FinancialItem(
     val userId: String = "",
     val itemType: String = "goal", // "goal", "bill", "debt", "daret", "seasonal", "preset", "custom_prefs"
     val name: String = "",
-    val subtitle: String = "", // personName for debt, category for preset, eventType for seasonal, palette|currency for custom_prefs
-    val amount: Money = Money.ZERO, // target / bill amount / debt total / monthlyContribution / preset amount
+    val subtitle: String = "", // personName for debt, envelopeKey for bill/preset, eventType for seasonal, palette|currency for custom_prefs
+    val amount: Money = Money.ZERO, // target / bill monthly calculated amount / debt total / monthlyContribution / preset amount
     val secondaryAmount: Money = Money.ZERO, // savedAmount / paidAmount (0 for daret)
     val daretMembers: Int? = null, // totalMembers for itemType == "daret"
     val dayOrTurn: Int = 1, // dueDay (1..31) / myTurnNumber / bitmask for visible cards
     val extraInt: Int = 0, // paidMonthsCount for Daret
     val dateOrCycle: String = "", // deadlineIso / payoutDateIso / comma-separated paidCycles / "lent"|"borrowed" / customSubtitle
     val createdAtEpochMs: Long = 0L,
-    val updatedAtEpochMs: Long = 0L
+    val updatedAtEpochMs: Long = 0L,
+    val frequency: com.example.domain.FixedChargeFrequency = com.example.domain.FixedChargeFrequency.MONTHLY,
+    val unitAmountCentimes: Long? = null,
+    val tripsPerDay: Int = 1,
+    val activeDaysMask: Int = com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
 ) {
     fun resolvedDaretMembers(): Int = (daretMembers ?: 1).coerceAtLeast(1)
+
+    val isDailyFixedCharge: Boolean
+        get() = itemType == "bill" && frequency.isDaily
+
+    fun resolvedDailyCost(): Money {
+        val unit = unitAmountCentimes ?: return Money.ZERO
+        return Money.fromCentimes(
+            com.example.domain.DailyFixedChargeCalculator.dailyCostCentimes(unit, tripsPerDay)
+        )
+    }
+
+    fun resolvedBillEnvelopeKey(envelopes: List<EnvelopeConfig> = emptyList()): String {
+        val raw = subtitle.trim()
+        if (raw.isNotBlank()) {
+            if (envelopes.isEmpty() || envelopes.any { it.key == raw }) {
+                return raw
+            }
+        }
+        return if (envelopes.any { it.key == "charges" }) "charges" else envelopes.firstOrNull()?.key ?: "charges"
+    }
 }
 
 data class CustomizationPrefs(

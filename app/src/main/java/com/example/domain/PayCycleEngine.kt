@@ -61,7 +61,11 @@ data class EnvelopeStatus(
     val previousSpent: Money = Money.ZERO,
     val remaining: Money,
     val usagePercent: Int,
-    val isOver90Percent: Boolean
+    val isOver90Percent: Boolean,
+    val committedFixedCharges: Money = Money.ZERO,
+    val loggedFixedCharges: Money = Money.ZERO,
+    val remainingCommittedCharges: Money = Money.ZERO,
+    val realAvailableRemaining: Money = remaining
 )
 
 enum class PurchaseVerdict {
@@ -387,7 +391,8 @@ object PayCycleEngine {
         currentWindow: PayCycleWindow,
         previousWindow: PayCycleWindow,
         allTransactions: List<TransactionItem>,
-        maxDateIso: String = ""
+        maxDateIso: String = "",
+        bills: List<FinancialItem> = emptyList()
     ): List<EnvelopeStatus> {
         val curExpenses = allTransactions.filter {
             it.type == "expense" &&
@@ -419,6 +424,44 @@ object PayCycleEngine {
             return Money.fromCentimes(totalCentimes)
         }
 
+        fun sumLoggedForBillInCycle(bill: FinancialItem, targetEnvKey: String): Long {
+            val dailyPrefix = DailyFixedChargeCalculator.dailyOccurrencePrefix(bill.id)
+            val monthlyBillTxId = "tx_bill_${bill.id}_${currentWindow.cycleKey}"
+            val monthlyBillOccKey = "bill_pay_${bill.id}_${currentWindow.cycleKey}"
+            val billNameNorm = bill.name.trim().lowercase(Locale.ROOT)
+            var loggedCentimes = 0L
+            for (tx in curExpenses) {
+                val occKey = tx.recurringOccurrenceKey.orEmpty()
+                val isDailyMatch = bill.isDailyFixedCharge &&
+                    bill.id.isNotBlank() &&
+                    occKey.startsWith(dailyPrefix)
+                val isMonthlyMatch = !bill.isDailyFixedCharge && (
+                    (bill.id.isNotBlank() && (tx.id == monthlyBillTxId || occKey == monthlyBillOccKey)) ||
+                        (
+                            isBillPaidInCycle(bill, currentWindow.cycleKey) &&
+                                billNameNorm.isNotEmpty() &&
+                                tx.desc.trim().lowercase(Locale.ROOT) == billNameNorm &&
+                                (tx.envelopeKey.ifBlank { resolveEnvelopeKey(tx.category, tx.desc, envelopes) }) == targetEnvKey
+                            )
+                    )
+                if (isDailyMatch || isMonthlyMatch) {
+                    if (tx.isSplit) {
+                        for (split in tx.splits) {
+                            val splitKey = split.envelopeKey.ifBlank { tx.envelopeKey }
+                            if (splitKey == targetEnvKey) {
+                                loggedCentimes += split.amount.centimes
+                            }
+                        }
+                    } else {
+                        loggedCentimes += tx.amount.centimes
+                    }
+                }
+            }
+            return loggedCentimes
+        }
+
+        val activeBills = bills.filter { it.itemType == "bill" }
+
         return envelopes.map { env ->
             val key = env.key
             val spentCurrent = sumSpentForEnvelope(curExpenses, key)
@@ -439,8 +482,37 @@ object PayCycleEngine {
 
             val totalAvailable = baseAllocated + rolloverAmount
             val remaining = if (env.hasCap) totalAvailable - spentCurrent else Money.ZERO
+
+            // Pre-committed fixed charges linked to this envelope (consume reserve first -> zero double-counting)
+            var committedCentimes = 0L
+            var loggedFixedCentimes = 0L
+            var remainingCommittedCentimes = 0L
+            for (bill in activeBills) {
+                if (bill.resolvedBillEnvelopeKey(envelopes) != key) continue
+                val plannedCentimes = DailyFixedChargeCalculator.effectiveCycleAmountCentimes(bill, currentWindow)
+                if (plannedCentimes <= 0L) continue
+                val loggedCentimes = sumLoggedForBillInCycle(bill, key)
+                val billRemainingReserved = if (!bill.isDailyFixedCharge && isBillPaidInCycle(bill, currentWindow.cycleKey)) {
+                    0L
+                } else {
+                    (plannedCentimes - loggedCentimes).coerceAtLeast(0L)
+                }
+                committedCentimes += plannedCentimes
+                loggedFixedCentimes += loggedCentimes
+                remainingCommittedCentimes += billRemainingReserved
+            }
+
+            val committedFixed = Money.fromCentimes(committedCentimes)
+            val loggedFixed = Money.fromCentimes(loggedFixedCentimes)
+            val remainingCommitted = Money.fromCentimes(remainingCommittedCentimes)
+            val realAvailableRemaining = if (env.hasCap) {
+                totalAvailable - spentCurrent - remainingCommitted
+            } else {
+                Money.ZERO
+            }
+            val effectiveUsedCentimes = spentCurrent.centimes + remainingCommitted.centimes
             val usagePct = if (env.hasCap && totalAvailable.isPositive) {
-                ((spentCurrent.centimes.toDouble() / totalAvailable.centimes.toDouble()) * 100.0).roundToInt()
+                ((effectiveUsedCentimes.toDouble() / totalAvailable.centimes.toDouble()) * 100.0).roundToInt()
             } else {
                 0
             }
@@ -454,7 +526,11 @@ object PayCycleEngine {
                 previousSpent = spentPrev,
                 remaining = remaining,
                 usagePercent = usagePct,
-                isOver90Percent = env.hasCap && usagePct >= 90
+                isOver90Percent = env.hasCap && usagePct >= 90,
+                committedFixedCharges = committedFixed,
+                loggedFixedCharges = loggedFixed,
+                remainingCommittedCharges = remainingCommitted,
+                realAvailableRemaining = realAvailableRemaining
             )
         }
     }
@@ -1453,8 +1529,8 @@ object PayCycleEngine {
         debts: List<FinancialItem>
     ): List<SmartReminder> {
         val list = mutableListOf<SmartReminder>()
-        // 1. Unpaid bills in active cycle
-        bills.filter { !isBillPaidInCycle(it, cycleKey) }
+        // 1. Unpaid monthly bills in active cycle (daily fixed charges are logged via 1-tap daily shortcuts)
+        bills.filter { !it.isDailyFixedCharge && !isBillPaidInCycle(it, cycleKey) }
             .sortedBy { it.dayOrTurn }
             .forEach { bill ->
                 list.add(

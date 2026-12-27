@@ -233,6 +233,22 @@ internal object MasroufiEntityMappers {
         } else {
             null
         }
+        val safeFreq = if (safeType == "bill") frequency else com.example.domain.FixedChargeFrequency.MONTHLY
+        val safeUnitCentimes = if (safeType == "bill" && safeFreq.isDaily) {
+            unitAmountCentimes?.coerceIn(0L, Money.MAX_STORABLE.centimes)
+        } else {
+            null
+        }
+        val safeTrips = if (safeType == "bill" && safeFreq.isDaily) {
+            tripsPerDay.coerceIn(1, com.example.domain.DailyFixedChargeCalculator.MAX_TRIPS_PER_DAY)
+        } else {
+            1
+        }
+        val safeMask = if (safeType == "bill" && safeFreq.isDaily) {
+            com.example.domain.DailyFixedChargeCalculator.effectiveMask(safeFreq, activeDaysMask)
+        } else {
+            com.example.domain.DailyFixedChargeCalculator.MASK_WEEKDAYS
+        }
         return FinancialItemEntity(
             id = safeId,
             userId = uid,
@@ -246,7 +262,11 @@ internal object MasroufiEntityMappers {
             extraInt = extraInt.coerceIn(0, 366),
             dateOrCycle = dateOrCycle.take(250),
             createdAtEpochMs = createdMs,
-            updatedAtEpochMs = updatedMs
+            updatedAtEpochMs = updatedMs,
+            frequency = safeFreq.storageKey,
+            unitAmountCentimes = safeUnitCentimes,
+            tripsPerDay = safeTrips,
+            activeDaysMask = safeMask
         )
     }
 
@@ -263,7 +283,11 @@ internal object MasroufiEntityMappers {
         extraInt = extraInt,
         dateOrCycle = dateOrCycle,
         createdAtEpochMs = createdAtEpochMs,
-        updatedAtEpochMs = updatedAtEpochMs
+        updatedAtEpochMs = updatedAtEpochMs,
+        frequency = com.example.domain.FixedChargeFrequency.fromStorage(frequency),
+        unitAmountCentimes = unitAmountCentimes,
+        tripsPerDay = tripsPerDay.coerceIn(1, com.example.domain.DailyFixedChargeCalculator.MAX_TRIPS_PER_DAY),
+        activeDaysMask = activeDaysMask and com.example.domain.DailyFixedChargeCalculator.MASK_ALL_DAYS
     )
 
     fun SavedCreditEntity.toLocalEntity(uid: String, nowMs: Long = System.currentTimeMillis()): SavedCreditLocalEntity {
