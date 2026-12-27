@@ -581,7 +581,16 @@ fun MonthScreen(
                 ) {
                     Text(
                         text = if (!state.remainingBudget.isNegative) {
-                            "${strings.remainingLabel} ${fmt(state.remainingBudget)} $cur (${state.activeWindow.daysRemaining}j)"
+                            val daysSuffix = when {
+                                state.activeWindow.isFutureCycle -> when (lang) {
+                                    "ar", "darija" -> " (${state.activeWindow.totalDays} يوم قادم)"
+                                    "en" -> " (${state.activeWindow.totalDays}d upcoming)"
+                                    else -> " (${state.activeWindow.totalDays} j à venir)"
+                                }
+                                state.activeWindow.isPastCycle -> ""
+                                else -> " (${state.activeWindow.daysRemaining}j)"
+                            }
+                            "${strings.remainingLabel} ${fmt(state.remainingBudget)} $cur$daysSuffix"
                         } else {
                             "${strings.overrunLabel} ${fmt(-state.remainingBudget)} $cur"
                         },

@@ -163,11 +163,29 @@ fun AdaptiveHeroCard(
         }
     }
 
+    val isFutureCycle = snapshot.isFutureCycle || state.activeWindow.isFutureCycle
+    val isPastCycle = state.activeWindow.isPastCycle
+    val futureDaysLabel = when (lang) {
+        "ar", "darija" -> "${state.activeWindow.totalDays} يوم قادم"
+        "en" -> "${state.activeWindow.totalDays}d upcoming"
+        else -> "${state.activeWindow.totalDays} j à venir"
+    }
+    val pastCycleLabel = when (lang) {
+        "ar", "darija" -> "الدورة منتهية"
+        "en" -> "Cycle ended"
+        else -> "Cycle terminé"
+    }
+
     val primaryCaption = when {
         snapshot.mood == HomeMood.DEFICIT -> when (lang) {
             "ar", "darija" -> "العجز المتوقع لنهاية الدورة"
             "en" -> "Projected end-of-cycle deficit"
             else -> "Déficit projeté en fin de cycle"
+        }
+        isFutureCycle -> when (lang) {
+            "ar", "darija" -> "الميزانية اليومية المتوقعة"
+            "en" -> "Planned daily budget"
+            else -> "Budget quotidien prévu"
         }
         snapshot.mood == HomeMood.HEALTHY && snapshot.isPaydayWindow -> when (lang) {
             "ar", "darija" -> "ميزانية الدورة الجديدة"
@@ -186,21 +204,25 @@ fun AdaptiveHeroCard(
             }
             if (hide) "••••" else "-${PayCycleEngine.formatDh(deficitAbs)}"
         }
-        snapshot.mood == HomeMood.HEALTHY && snapshot.isPaydayWindow -> fmt(state.totalAvailableBudget)
+        !isFutureCycle && snapshot.mood == HomeMood.HEALTHY && snapshot.isPaydayWindow -> fmt(state.totalAvailableBudget)
         else -> fmt(state.safeToSpendToday)
     }
 
     val primaryUnitText = when {
         snapshot.mood == HomeMood.DEFICIT -> cur
-        snapshot.mood == HomeMood.HEALTHY && snapshot.isPaydayWindow -> cur
+        !isFutureCycle && snapshot.mood == HomeMood.HEALTHY && snapshot.isPaydayWindow -> cur
         else -> strings.dhPerDay.replace("DH", cur)
     }
 
     val contextLine = when (snapshot.mood) {
-        HomeMood.DEFICIT -> when (lang) {
-            "ar", "darija" -> "باقي ${state.daysRemaining} يوم قبل الراتب"
-            "en" -> "${state.daysRemaining}d before payday"
-            else -> "${state.daysRemaining} j avant la paie"
+        HomeMood.DEFICIT -> when {
+            isFutureCycle -> futureDaysLabel
+            isPastCycle -> pastCycleLabel
+            else -> when (lang) {
+                "ar", "darija" -> "باقي ${state.daysRemaining} يوم قبل الراتب"
+                "en" -> "${state.daysRemaining}d before payday"
+                else -> "${state.daysRemaining} j avant la paie"
+            }
         }
         HomeMood.CAUTION -> buildString {
             val parts = mutableListOf<String>()
@@ -223,22 +245,27 @@ fun AdaptiveHeroCard(
                 )
             }
             parts.add(
-                when (lang) {
-                    "ar", "darija" -> "باقي ${state.daysRemaining} يوم"
-                    "en" -> "${state.daysRemaining}d left"
-                    else -> "${state.daysRemaining} j restants"
+                when {
+                    isFutureCycle -> futureDaysLabel
+                    isPastCycle -> pastCycleLabel
+                    else -> when (lang) {
+                        "ar", "darija" -> "باقي ${state.daysRemaining} يوم"
+                        "en" -> "${state.daysRemaining}d left"
+                        else -> "${state.daysRemaining} j restants"
+                    }
                 }
             )
             append(parts.joinToString(" · "))
         }
-        HomeMood.HEALTHY -> if (snapshot.isPaydayWindow) {
-            when (lang) {
+        HomeMood.HEALTHY -> when {
+            isFutureCycle -> futureDaysLabel
+            isPastCycle -> pastCycleLabel
+            snapshot.isPaydayWindow -> when (lang) {
                 "ar", "darija" -> "${fmt(state.safeToSpendToday)} $cur/يوم · باقي ${state.daysRemaining} يوم"
                 "en" -> "${fmt(state.safeToSpendToday)} $cur/day · ${state.daysRemaining}d left"
                 else -> "${fmt(state.safeToSpendToday)} $cur/j · ${state.daysRemaining} j restants"
             }
-        } else {
-            when (lang) {
+            else -> when (lang) {
                 "ar", "darija" -> "باقي ${state.daysRemaining} يوم في الدورة"
                 "en" -> "${state.daysRemaining}d left in cycle"
                 else -> "${state.daysRemaining} j restants sur le cycle"

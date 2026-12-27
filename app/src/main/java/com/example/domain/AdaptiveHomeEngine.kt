@@ -85,7 +85,8 @@ data class AdaptiveHomeSnapshot(
     val todayExpenseTotal: Money,
     val todayIncomeTotal: Money,
     val todayTxCount: Int,
-    val activeDaretSellefDueDays: Int?
+    val activeDaretSellefDueDays: Int?,
+    val isFutureCycle: Boolean = false
 )
 
 /**
@@ -112,8 +113,11 @@ object AdaptiveHomeEngine {
         val safeHour = nowHourOfDay.coerceIn(0, 23)
         val todayEpoch = PayCycleEngine.parseEpochDays(todayIso)
         val startEpoch = PayCycleEngine.parseEpochDays(state.activeWindow.startIso)
-        val cycleDayIndex = (todayEpoch - startEpoch).toInt().coerceAtLeast(0)
-        val isPaydayWindow = cycleDayIndex in 0..2
+        val isFutureCycle = state.activeWindow.isFutureCycle ||
+            (state.activeWindow.startIso.isNotBlank() && todayIso < state.activeWindow.startIso)
+        val rawCycleDayIndex = (todayEpoch - startEpoch).toInt()
+        val cycleDayIndex = rawCycleDayIndex.coerceAtLeast(0)
+        val isPaydayWindow = !isFutureCycle && state.activeWindow.isCurrentCycle && rawCycleDayIndex in 0..2
 
         val projectedEndBalance = computeProjectedEndBalance(state)
         val overdueBills = detectOverdueBills(state, todayIso)
@@ -219,7 +223,8 @@ object AdaptiveHomeEngine {
             todayExpenseTotal = todayExpenseTotal,
             todayIncomeTotal = todayIncomeTotal,
             todayTxCount = todayTxs.size,
-            activeDaretSellefDueDays = activeDaretSellefDueDays
+            activeDaretSellefDueDays = activeDaretSellefDueDays,
+            isFutureCycle = isFutureCycle
         )
     }
 
@@ -246,7 +251,7 @@ object AdaptiveHomeEngine {
         return when (module) {
             AdaptiveHomeModule.TREASURY_FORECAST -> {
                 var score = 45
-                if (mood == HomeMood.DEFICIT || state.daysRemaining <= 5) {
+                if (mood == HomeMood.DEFICIT || (state.activeWindow.isCurrentCycle && state.daysRemaining <= 5)) {
                     score += 45
                 } else if (mood == HomeMood.CAUTION) {
                     score += 18

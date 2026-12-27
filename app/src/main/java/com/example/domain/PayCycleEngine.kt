@@ -42,8 +42,12 @@ data class PayCycleWindow(
     val totalDays: Int,
     val daysElapsed: Int,
     val daysRemaining: Int,
-    val isCurrentCycle: Boolean
-)
+    val isCurrentCycle: Boolean,
+    val isFutureCycle: Boolean = false
+) {
+    val isPastCycle: Boolean
+        get() = !isCurrentCycle && !isFutureCycle
+}
 
 data class AccountWithBalance(
     val account: AccountItem,
@@ -223,8 +227,9 @@ object PayCycleEngine {
         val year = parts[0]
         val month = parts[1]
         val day = parts[2]
-        val clampedStart = payCycleDay.coerceIn(1, 28)
-        return if (clampedStart == 1 || day >= clampedStart) {
+        val safePayDay = payCycleDay.coerceIn(1, 31)
+        val clampedStart = safePayDay.coerceAtMost(daysInMonth(year, month))
+        return if (safePayDay == 1 || day >= clampedStart) {
             "%04d-%02d".format(Locale.US, year, month)
         } else {
             // Belongs to the cycle that started in the previous calendar month
@@ -268,34 +273,39 @@ object PayCycleEngine {
         val parts = cycleKey.split("-").mapNotNull { it.toIntOrNull() }
         val year = parts.getOrElse(0) { 2026 }
         val month = parts.getOrElse(1) { 10 }
-        val startDay = payCycleDay.coerceIn(1, 28)
+        val safePayDay = payCycleDay.coerceIn(1, 31)
 
         val startIso: String
         val endIso: String
-        if (startDay == 1) {
+        if (safePayDay == 1) {
             val maxDay = daysInMonth(year, month)
             startIso = formatIso(year, month, 1)
             endIso = formatIso(year, month, maxDay)
         } else {
-            startIso = formatIso(year, month, startDay)
+            val clampedStartDay = safePayDay.coerceAtMost(daysInMonth(year, month))
+            startIso = formatIso(year, month, clampedStartDay)
             val nextKey = shiftCycleKey(cycleKey, 1)
             val nextParts = nextKey.split("-").mapNotNull { it.toIntOrNull() }
             val ny = nextParts.getOrElse(0) { year }
             val nm = nextParts.getOrElse(1) { month }
-            endIso = formatIso(ny, nm, startDay - 1)
+            val nextClampedStartDay = safePayDay.coerceAtMost(daysInMonth(ny, nm))
+            val nextStartIso = formatIso(ny, nm, nextClampedStartDay)
+            val endEpoch = (parseEpochDays(nextStartIso) - 1L).coerceAtLeast(parseEpochDays(startIso))
+            endIso = epochDaysToIso(endEpoch)
         }
 
         val totalDays = max(1, daysBetweenInclusive(startIso, endIso))
         val isCurrent = nowIso >= startIso && nowIso <= endIso
+        val isFuture = nowIso < startIso
         val daysElapsed = when {
             isCurrent -> daysBetweenInclusive(startIso, nowIso).coerceIn(1, totalDays)
-            nowIso > endIso -> totalDays
-            else -> 1
+            isFuture -> 0
+            else -> totalDays
         }
-        val daysRemaining = if (isCurrent) {
-            daysBetweenInclusive(nowIso, endIso).coerceAtLeast(1)
-        } else {
-            0
+        val daysRemaining = when {
+            isCurrent -> daysBetweenInclusive(nowIso, endIso).coerceAtLeast(1)
+            isFuture -> totalDays
+            else -> 0
         }
 
         return PayCycleWindow(
@@ -305,7 +315,8 @@ object PayCycleEngine {
             totalDays = totalDays,
             daysElapsed = daysElapsed,
             daysRemaining = daysRemaining,
-            isCurrentCycle = isCurrent
+            isCurrentCycle = isCurrent,
+            isFutureCycle = isFuture
         )
     }
 

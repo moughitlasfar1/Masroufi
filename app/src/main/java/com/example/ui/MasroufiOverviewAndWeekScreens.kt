@@ -228,6 +228,24 @@ internal fun computeHeroContextualStatusLine(
         }
     }
 
+    if (state.activeWindow.isFutureCycle) {
+        return when (lang) {
+            "ar" -> "دورة قادمة (${state.activeWindow.totalDays} يوم) · ${fmt(state.safeToSpendToday)} $cur/اليوم"
+            "darija" -> "دورة جاية (${state.activeWindow.totalDays} يوم) · ${fmt(state.safeToSpendToday)} $cur/نهار"
+            "en" -> "Upcoming cycle (${state.activeWindow.totalDays}d) · ${fmt(state.safeToSpendToday)} $cur/day"
+            else -> "Cycle à venir (${state.activeWindow.totalDays} j) · ${fmt(state.safeToSpendToday)} $cur/j"
+        }
+    }
+
+    if (state.activeWindow.isPastCycle) {
+        return when (lang) {
+            "ar" -> "دورة منتهية · المتبقي ${fmt(state.remainingBudget)} $cur"
+            "darija" -> "دورة سالات · الباقي ${fmt(state.remainingBudget)} $cur"
+            "en" -> "Cycle ended · ${fmt(state.remainingBudget)} $cur remaining"
+            else -> "Cycle terminé · ${fmt(state.remainingBudget)} $cur restants"
+        }
+    }
+
     val daysElapsed = (state.activeWindow.totalDays - state.daysRemaining).coerceAtLeast(0)
     if (daysElapsed <= 3) {
         return when (lang) {
@@ -238,7 +256,7 @@ internal fun computeHeroContextualStatusLine(
         }
     }
 
-    if (state.daysRemaining <= 5) {
+    if (state.activeWindow.isCurrentCycle && state.daysRemaining <= 5) {
         return when (lang) {
             "ar" -> "نهاية الدورة (${state.daysRemaining} أيام) · المتبقي ${fmt(state.remainingBudget)} $cur"
             "darija" -> "قربات تسالي الدورة (${state.daysRemaining} أيام) · الباقي ${fmt(state.remainingBudget)} $cur"

@@ -1149,13 +1149,16 @@ class MasroufiViewModel(
         }
     ) { (nw, profileOpt), (rules, loans, finItems), (txs, horizon, selCycle) ->
         val profile = profileOpt ?: UserProfile(userId = currentUserId)
+        val storedPrefs = finItems.firstOrNull { it.itemType == "custom_prefs" && it.id == "custom_prefs_singleton" }
+        val effectivePrefs = _optimisticCustomPrefs.value ?: CustomizationPrefs.fromFinancialItem(storedPrefs)
+        val effectivePayDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(profile, effectivePrefs)
         val todayIso = PayCycleEngine.todayIso()
-        val defaultCycle = PayCycleEngine.currentCycleKey(profile.payCycleDay, todayIso)
+        val defaultCycle = PayCycleEngine.currentCycleKey(effectivePayDay, todayIso)
         val activeCycleKey = selCycle ?: defaultCycle
-        val window = PayCycleEngine.computeWindow(activeCycleKey, profile.payCycleDay, todayIso)
+        val window = PayCycleEngine.computeWindow(activeCycleKey, effectivePayDay, todayIso)
         CashFlowForecastEngine.compute(
             netWorthSnapshot = nw,
-            payCycleDay = profile.payCycleDay,
+            payCycleDay = effectivePayDay,
             todayIso = todayIso,
             horizon = horizon,
             recurringRules = rules,
@@ -1174,24 +1177,27 @@ class MasroufiViewModel(
     val financialInsights: StateFlow<FinancialInsightsSnapshot> = combine(
         transactionsFlow,
         envelopesFlow,
-        combine(profileFlow, _optimisticProfile, _selectedCycleKey) { p, optP, selCycle ->
-            Pair(optP ?: p, selCycle)
+        combine(profileFlow, _optimisticProfile, _selectedCycleKey, itemsFlow) { p, optP, selCycle, finItems ->
+            val profile = optP ?: p ?: UserProfile(userId = currentUserId)
+            val storedPrefs = finItems.firstOrNull { it.itemType == "custom_prefs" && it.id == "custom_prefs_singleton" }
+            val effectivePrefs = _optimisticCustomPrefs.value ?: CustomizationPrefs.fromFinancialItem(storedPrefs)
+            val effectivePayDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(profile, effectivePrefs)
+            Pair(effectivePayDay, selCycle)
         }
-    ) { txs, envs, (profileOpt, selCycle) ->
-        val profile = profileOpt ?: UserProfile(userId = currentUserId)
+    ) { txs, envs, (effectivePayDay, selCycle) ->
         val todayIso = PayCycleEngine.todayIso()
-        val defaultCycle = PayCycleEngine.currentCycleKey(profile.payCycleDay, todayIso)
+        val defaultCycle = PayCycleEngine.currentCycleKey(effectivePayDay, todayIso)
         val activeCycleKey = selCycle ?: defaultCycle
-        val window = PayCycleEngine.computeWindow(activeCycleKey, profile.payCycleDay, todayIso)
+        val window = PayCycleEngine.computeWindow(activeCycleKey, effectivePayDay, todayIso)
         val prevWindow = PayCycleEngine.computeWindow(
             PayCycleEngine.shiftCycleKey(activeCycleKey, -1),
-            profile.payCycleDay,
+            effectivePayDay,
             todayIso
         )
         FinancialInsightsEngine.compute(
             transactions = txs,
             envelopes = envs,
-            payCycleDay = profile.payCycleDay,
+            payCycleDay = effectivePayDay,
             todayIso = todayIso,
             activeWindowOverride = window,
             previousWindowOverride = prevWindow
@@ -1294,12 +1300,13 @@ class MasroufiViewModel(
         val customPrefs = optCustomPrefs ?: CustomizationPrefs.fromFinancialItem(storedPrefsItem)
         val curSymbol = customPrefs.currencySymbol.ifBlank { "DH" }
         val todayIso = PayCycleEngine.todayIso()
+        val effectivePayDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(profile, customPrefs)
 
-        val defaultCycle = PayCycleEngine.currentCycleKey(profile.payCycleDay, todayIso)
+        val defaultCycle = PayCycleEngine.currentCycleKey(effectivePayDay, todayIso)
         val activeCycleKey = selCycle ?: defaultCycle
-        val window = PayCycleEngine.computeWindow(activeCycleKey, profile.payCycleDay, todayIso)
+        val window = PayCycleEngine.computeWindow(activeCycleKey, effectivePayDay, todayIso)
         val prevCycleKey = PayCycleEngine.shiftCycleKey(activeCycleKey, -1)
-        val prevWindow = PayCycleEngine.computeWindow(prevCycleKey, profile.payCycleDay, todayIso)
+        val prevWindow = PayCycleEngine.computeWindow(prevCycleKey, effectivePayDay, todayIso)
 
         val sortedAccounts = accs.sortedBy { it.name }
         val computedNetWorthSnapshot = NetWorthCalculator.compute(
@@ -1398,7 +1405,12 @@ class MasroufiViewModel(
         // Count future-dated transactions in Safe-to-spend only as committed bills
         val committedBillsAndFuture = unpaidBills + futureCycleExpenses
         val safePool = (remaining - committedBillsAndFuture).coerceAtLeast(Money.ZERO)
-        val safeToday = if (window.daysRemaining > 0) safePool.divideBy(window.daysRemaining.toLong()) else safePool
+        val effectiveRemainingDays = when {
+            window.isFutureCycle -> window.totalDays.coerceAtLeast(1)
+            window.daysRemaining > 0 -> window.daysRemaining
+            else -> 0
+        }
+        val safeToday = if (effectiveRemainingDays > 0) safePool.divideBy(effectiveRemainingDays.toLong()) else safePool
         val dailyAvg = cycleExpenses.divideBy(max(1, window.daysElapsed).toLong())
 
         val spendProjection = PayCycleEngine.computeOverspendProjection(
@@ -1584,7 +1596,7 @@ class MasroufiViewModel(
 
         val computedForecast = CashFlowForecastEngine.compute(
             netWorthSnapshot = computedNetWorthSnapshot,
-            payCycleDay = profile.payCycleDay,
+            payCycleDay = effectivePayDay,
             todayIso = todayIso,
             horizon = activeHorizon,
             recurringRules = recurringRules,
@@ -1858,7 +1870,7 @@ class MasroufiViewModel(
         )
         val anchorDay = SalaryAutoCreditEngine.effectiveSalaryPayDay(profile, prefs)
         val activeWindow = PayCycleEngine.computeCycleWindow(
-            payCycleDay = profile.payCycleDay,
+            payCycleDay = anchorDay,
             monthOffset = 0,
             nowIso = todayIso
         )

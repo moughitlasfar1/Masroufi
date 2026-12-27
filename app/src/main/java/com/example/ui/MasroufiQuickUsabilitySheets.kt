@@ -1039,12 +1039,19 @@ fun QuickOnboarding30sSheet(
     val lang = state.profile.language
     val cur = state.customPrefs.currencySymbol.ifBlank { "DH" }
 
+    val salaryUi = remember(lang) { com.example.domain.salarySettingsStringsFor(lang) }
     var salaryText by remember {
         mutableStateOf(state.profile.baseBudget.formatDhRounded(useGrouping = false))
     }
     var payDayText by remember {
-        mutableStateOf(state.profile.payCycleDay.toString())
+        mutableStateOf(
+            com.example.domain.SalaryAutoCreditEngine.effectiveSalaryPayDay(
+                state.profile,
+                state.customPrefs
+            ).toString()
+        )
     }
+    val parsedPayDayPreview = (payDayText.toIntOrNull() ?: state.profile.payCycleDay).coerceIn(1, 31)
 
     val env0 = state.envelopes.getOrNull(0)?.config
     val env1 = state.envelopes.getOrNull(1)?.config
@@ -1167,13 +1174,13 @@ fun QuickOnboarding30sSheet(
                     .testTag("onboarding_salary_input")
             )
 
-            // Step 2: Pay Day (1 - 28)
+            // Step 2: Pay Day (1 - 31 / Fin de mois)
             Text(
                 text = when (lang) {
-                    "darija" -> "2. نهار كتدوز الخلصة (1 - 28)"
-                    "ar" -> "2. يوم استلام الراتب (1 - 28)"
-                    "en" -> "2. Monthly Pay Day (1 - 28)"
-                    else -> "2. Jour de virement du salaire (1 - 28)"
+                    "darija" -> "2. نهار كتدوز الخلصة (1–31 أو آخر الشهر)"
+                    "ar" -> "2. يوم استلام الراتب (1–31 أو نهاية الشهر)"
+                    "en" -> "2. Monthly payday (1–31 or month end)"
+                    else -> "2. Jour de virement du salaire (1–31 ou fin de mois)"
                 },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
@@ -1186,12 +1193,21 @@ fun QuickOnboarding30sSheet(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("1", "5", "10", "15", "25", "28").forEach { d ->
+                listOf(1, 5, 10, 15, 25, 28, 29, 31).forEach { quickDay ->
                     FilterChip(
-                        selected = payDayText == d,
-                        onClick = { payDayText = d },
-                        label = { Text("Jour $d", fontWeight = FontWeight.Bold) },
-                        modifier = Modifier.testTag("onboarding_payday_chip_$d")
+                        selected = parsedPayDayPreview == quickDay,
+                        onClick = { payDayText = quickDay.toString() },
+                        label = {
+                            Text(
+                                text = if (quickDay == 31) {
+                                    salaryUi.payDayEndOfMonthChip
+                                } else {
+                                    salaryUi.payDayShortChip(quickDay)
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        modifier = Modifier.testTag("onboarding_payday_chip_$quickDay")
                     )
                 }
             }
@@ -1199,7 +1215,7 @@ fun QuickOnboarding30sSheet(
             OutlinedTextField(
                 value = payDayText,
                 onValueChange = { payDayText = it },
-                label = { Text("Jour du mois (1-28)") },
+                label = { Text(salaryUi.payDayInputLabel) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
@@ -1207,6 +1223,15 @@ fun QuickOnboarding30sSheet(
                     .fillMaxWidth()
                     .testTag("onboarding_payday_input")
             )
+
+            if (parsedPayDayPreview >= 29) {
+                Text(
+                    text = salaryUi.payDayClampingHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("onboarding_payday_clamping_hint")
+                )
+            }
 
             // Step 3: Three Envelopes (50% / 30% / 20%)
             Text(
@@ -1311,7 +1336,7 @@ fun QuickOnboarding30sSheet(
             Button(
                 onClick = {
                     val sal = MoneyParser.parseMoroccanAmountToCentimes(salaryText)?.let { Money.fromCentimes(it) }?.takeIf { it.isPositive } ?: Money.fromDh(6400)
-                    val day = (payDayText.toIntOrNull() ?: 1).coerceIn(1, 28)
+                    val day = (payDayText.toIntOrNull() ?: 1).coerceIn(1, 31)
                     val p1 = (env1Pct.replace(",", ".").toDoubleOrNull() ?: 50.0).coerceIn(5.0, 90.0)
                     val p2 = (env2Pct.replace(",", ".").toDoubleOrNull() ?: 30.0).coerceIn(5.0, 90.0)
                     val p3 = (env3Pct.replace(",", ".").toDoubleOrNull() ?: 20.0).coerceIn(5.0, 90.0)

@@ -340,7 +340,7 @@ fun SettingsBottomSheet(
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf(1, 5, 25, 28, 30, 31).forEach { quickDay ->
+                        listOf(1, 5, 25, 28, 29, 30, 31).forEach { quickDay ->
                             FilterChip(
                                 selected = parsedPayDayPreview == quickDay,
                                 onClick = { payDayText = quickDay.toString() },
