@@ -125,8 +125,8 @@ jobs:
 
       - name: Run Unit and Security Tests (Play & FOSS)
         run: |
-          gradle :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --stacktrace --no-daemon \
-            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+          gradle :app:testPlayDebugUnitTest :app:testFossDebugUnitTest --continue --no-parallel --stacktrace --no-daemon \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Upload Play Unit Test Report on Failure
         if: failure()

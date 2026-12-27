@@ -114,7 +114,7 @@ object AdaptiveHomeEngine {
         val todayEpoch = PayCycleEngine.parseEpochDays(todayIso)
         val startEpoch = PayCycleEngine.parseEpochDays(state.activeWindow.startIso)
         val isFutureCycle = state.activeWindow.isFutureCycle ||
-            (state.activeWindow.startIso.isNotBlank() && todayIso < state.activeWindow.startIso)
+            (!state.activeWindow.isCurrentCycle && state.activeWindow.startIso.isNotBlank() && todayIso < state.activeWindow.startIso)
         val rawCycleDayIndex = (todayEpoch - startEpoch).toInt()
         val cycleDayIndex = rawCycleDayIndex.coerceAtLeast(0)
         val isPaydayWindow = !isFutureCycle && state.activeWindow.isCurrentCycle && rawCycleDayIndex in 0..2
