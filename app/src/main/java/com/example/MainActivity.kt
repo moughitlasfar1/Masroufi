@@ -1524,7 +1524,12 @@ fun MainFeatureScreen(
                                         },
                                         onSettleDebt = { debt ->
                                             val rem = (debt.amount - debt.secondaryAmount).coerceAtLeast(Money.ZERO)
-                                            if (rem.isPositive) viewModel.settleDebt(debt, rem)
+                                            if (rem.isPositive) {
+                                                viewModel.settleDebt(debt, rem)
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Dette soldée (${PayCycleEngine.formatDh(rem)} $cur) pour ${debt.name}")
+                                                }
+                                            }
                                         },
                                         onOpenNewDebt = { item ->
                                             activeSheet = ActiveSheet.FinancialOrAccountItem(
@@ -1550,7 +1555,7 @@ fun MainFeatureScreen(
                                         onPartialRepayDebt = { debt, partAmt ->
                                             viewModel.settleDebt(debt, partAmt)
                                             scope.launch {
-                                                snackbarHostState.showSnackbar("Remboursement partiel +${partAmt.formatDhRounded(useGrouping = false)} $cur enregistré pour ${debt.name}")
+                                                snackbarHostState.showSnackbar("Remboursement de ${PayCycleEngine.formatDh(partAmt)} $cur enregistré pour ${debt.name}")
                                             }
                                         },
                                         onSendWhatsAppReminder = { msg ->

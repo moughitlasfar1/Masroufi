@@ -67,6 +67,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -953,6 +954,7 @@ fun BudgetAndDaretScreen(
     var editPresetsMode by remember { mutableStateOf(false) }
     var expandedPlanSection by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedEnvelopeKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var customRepayTarget by remember { mutableStateOf<Pair<FinancialItem, Money>?>(null) }
     fun togglePlanSection(key: String) {
         expandedPlanSection = if (expandedPlanSection == key) null else key
     }
@@ -2504,20 +2506,20 @@ fun BudgetAndDaretScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        val debtStatusText = if (isLent) {
-                                            strings.debtRemainingToReceiveFmt
-                                                .replace("{rem}", "${fmt(remDebt)} $cur")
-                                                .replace("{total}", "${fmt(debt.amount)} $cur")
-                                        } else {
-                                            strings.debtRemainingToPayFmt
-                                                .replace("{rem}", "${fmt(remDebt)} $cur")
-                                                .replace("{total}", "${fmt(debt.amount)} $cur")
-                                        }
+                                        val debtStatusText = SellefRepaymentMath.formatDebtStatusText(
+                                            isLent = isLent,
+                                            remaining = remDebt,
+                                            total = debt.amount,
+                                            currencySymbol = cur,
+                                            strings = strings,
+                                            hideAmounts = hide
+                                        )
                                         Text(
                                             text = debtStatusText,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.tabular,
                                             fontWeight = FontWeight.Bold,
-                                            color = amtColor
+                                            color = amtColor,
+                                            modifier = Modifier.testTag("sellef_status_text_${debt.id}")
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2551,6 +2553,12 @@ fun BudgetAndDaretScreen(
 
                                 if (remDebt.isPositive) {
                                     Spacer(modifier = Modifier.height(6.dp))
+                                    val customBtnLabel = when (lang) {
+                                        "en" -> "Custom"
+                                        "ar" -> "مبلغ آخر"
+                                        "darija" -> "آخر"
+                                        else -> "Autre"
+                                    }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2564,6 +2572,7 @@ fun BudgetAndDaretScreen(
                                                 shape = CircleShape,
                                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                                 modifier = Modifier
+                                                    .minimumInteractiveComponentSize()
                                                     .clip(CircleShape)
                                                     .clickable {
                                                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -2573,30 +2582,52 @@ fun BudgetAndDaretScreen(
                                             ) {
                                                 Text(
                                                     text = "+$stepDh $cur",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelSmall.tabular,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                                 )
                                             }
                                         }
                                         Surface(
                                             shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                            border = BorderStroke(1.dp, subtleBorderColor(isDark)),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    customRepayTarget = debt to Money.ZERO
+                                                }
+                                                .testTag("btn_sellef_custom_${debt.id}")
+                                        ) {
+                                            Text(
+                                                text = customBtnLabel,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
                                             color = MaterialTheme.colorScheme.primaryContainer,
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .clip(CircleShape)
                                                 .clickable {
                                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    onSettleDebt(debt)
+                                                    customRepayTarget = debt to remDebt
                                                 }
                                                 .testTag("btn_sellef_settle_${debt.id}")
                                         ) {
                                             Text(
                                                 text = "${strings.recordRepayment} (${fmt(remDebt)} $cur)",
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.labelSmall.tabular,
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                                             )
                                         }
                                     }
@@ -2615,6 +2646,27 @@ fun BudgetAndDaretScreen(
                 }
             }
         }
+    }
+
+    customRepayTarget?.let { (targetDebt, initialAmt) ->
+        val targetRem = (targetDebt.amount - targetDebt.secondaryAmount).coerceAtLeast(Money.ZERO)
+        SellefCustomRepaymentBottomSheet(
+            debt = targetDebt,
+            currencySymbol = cur,
+            lang = lang,
+            strings = strings,
+            isDarkTheme = isDark,
+            initialAmount = initialAmt,
+            onDismiss = { customRepayTarget = null },
+            onConfirmPayment = { payment ->
+                customRepayTarget = null
+                if (payment >= targetRem) {
+                    onSettleDebt(targetDebt)
+                } else {
+                    onPartialRepayDebt(targetDebt, payment)
+                }
+            }
+        )
     }
 }
 
